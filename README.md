@@ -12,11 +12,10 @@ An app that uses `package:camera` keeps its code. `CameraController`,
 
 ![Flutter camera calls go through camera_picam on Linux to dart_picam and libcamera.](https://raw.githubusercontent.com/pezi/camera_picam/main/images/camera-stack.svg)
 
-> **Status of version 0.1.0.** The example passed its self test under
-> flutter-pi with a Camera Module 2 on a Raspberry Pi 3 Model B+ and a
-> Raspberry Pi 4, and with two USB webcams on the Pi 4. The Pi 3 also ran
-> the live preview on an HDMI monitor. Touch input, the Raspberry Pi 5
-> and autofocus remain untested.
+> **Version 0.2.0** requires dart_picam 0.4.0. Rebuild `libpicam.so`
+> on the Pi (ABI 3) and copy it into the app bundle. Recording controls
+> and snapshots were tested on a Pi 4 with two USB webcams. A camera with
+> a motorised autofocus lens has yet to be tested.
 > See [What was tested](#what-was-tested).
 
 ## Moving an app to the Raspberry Pi
@@ -26,7 +25,7 @@ An app that uses `package:camera` keeps its code. `CameraController`,
    ```yaml
    dependencies:
      camera: ^0.12.2
-     camera_picam: ^0.1.0
+     camera_picam: ^0.2.0
    ```
 
 2. Build `libpicam.so` on the Pi, as the
@@ -70,9 +69,11 @@ package is Dart code on top of dart_picam.
 | `ResolutionPreset` | `low` 320x240, `medium` 640x480, `high` 1280x720, `veryHigh` 1920x1080 for live picture, photo and video. `ultraHigh` and `max`: the photo is 3840x2160 or the full size of the sensor; live picture and video stay at 1920x1080. A webcam delivers the nearest size it has |
 | `initialize()` | Waits for the first picture, so `value.previewSize` is the size the camera really delivers |
 | `CameraPreview`, `buildPreview()` | A widget that draws the pictures |
-| `takePicture()` | A JPEG file. The live picture stands still meanwhile: about half a second with a Pi camera, 1.5 to 4 seconds with a webcam, see [the measured values](#on-a-raspberry-pi-4) |
+| `takePicture()` | A JPEG file. During recording, even while paused, this captures a live frame at video resolution. Outside recording, the preview pauses for [about 0.5 s with a Pi camera and 1.5 to 4 s with a webcam](#on-a-raspberry-pi-4). |
 | `setJpegImageQuality()` | JPEG quality of the photos, 93 by default |
 | `startVideoRecording()`, `stopVideoRecording()` | H.264 in an MP4 file. `fps`, `videoBitrate` and `audioBitrate` of the controller are used. The callback `onAvailable` gets the pictures during the recording. A stop that follows the start at once waits until the video has its first picture |
+| `pauseVideoRecording()`, `resumeVideoRecording()` | Paused time is omitted from both tracks of the MP4. The preview and `onAvailable` continue. You can stop while paused. An immediate pause waits for the first encoded picture. |
+| `setFocusPoint()` | Check `value.focusPointSupported` first. Pass a normalised `Offset` from the top left or `null` to restore automatic region selection. |
 | `enableAudio` | Sound from the microphone built into a USB webcam, or from the one that was set, see [Settings](#settings). A video without sound otherwise |
 | `startImageStream()` | Every picture as `ImageFormatGroup.bgra8888` in one plane, the format an iPhone delivers |
 | `setZoomLevel()` | Digital zoom from 1 to 4 for Pi cameras; a webcam has 1 only |
@@ -86,16 +87,13 @@ package is Dart code on top of dart_picam.
 
 These calls end with a `CameraException`:
 
-* `pauseVideoRecording()`, `resumeVideoRecording()`: dart_picam cannot pause
-  a recording.
 * `setFlashMode()` with anything but `FlashMode.off`: there is no flash.
-* `setFocusPoint()`, `setExposurePoint()` with a point.
-  `value.focusPointSupported` and `value.exposurePointSupported` are `false`.
+* `setFocusPoint()` with a point on cameras without autofocus windows.
+* `setExposurePoint()` with a point. `value.exposurePointSupported` is `false`.
 * `setDescription()` during a recording.
 * `startVideoRecording()` while a separate image stream is active.
   Stop the stream first and pass `onAvailable` to `startVideoRecording()`
   to continue receiving frames while recording.
-* `takePicture()` during a recording.
 * `setExposureMode(ExposureMode.locked)` with a USB webcam: it does not
   report its exposure.
 * HEIF photos.
@@ -180,7 +178,7 @@ environment variables it is not needed.
   `libpicam.so` built on the Pi.
 * `camera_platform_interface` 2.14.0 or later, which needs Flutter 3.38.
   flutterpi_tool 0.14 needs Flutter 3.50.
-* dart_picam 0.3.4 or later.
+* dart_picam 0.4.0 with the matching native library.
 
 In a debug build the package calls `Picam.reset()` when it is used for the
 first time, so that a hot restart does not find the camera still in use. An
@@ -190,7 +188,10 @@ that.
 ## The example
 
 [example](https://github.com/pezi/camera_picam/tree/main/example) is a small camera app: live picture, photo, video, next
-camera, resolution, zoom and exposure. It imports `package:camera` only.
+camera, resolution, zoom and exposure. While recording, use Photo for a
+snapshot or Pause and Resume to omit part of the recording. On cameras
+with focus windows, tap the preview to focus and long press to reset.
+It imports `package:camera` only.
 
 ```bash
 cd example
@@ -214,9 +215,9 @@ with detail and distinct colours for the image checks. It checks the camera
 list, every resolution with its rate and a photo, that the picture on the
 screen moves, the colours of the image stream against the screen and a
 photo, zoom, exposure offset and lock, the paused preview, a recording with
-its callback, a recording that is stopped at once, the calls that are
-refused, closing and opening, and restarting the image stream on a second
-camera if there is one.
+its callback, snapshots during recording and while paused, resume, stop
+while paused, focus capability, unsupported controls, closing and opening,
+and restarting the image stream on a second camera if there is one.
 `CAMERA_EXAMPLE_CAMERA=1` starts with the second camera.
 
 ## What was tested
@@ -226,16 +227,24 @@ camera if there is one.
 With Flutter 3.50.3, camera 0.12.2 and camera_platform_interface 2.15.1
 (the library also compiles against 2.14.0):
 
-* `flutter test`: 100 tests. They use the `CameraController` and
+* `flutter test`: 104 tests. They use the `CameraController` and
   `CameraPreview` of the camera package with a fake camera that records what
   was asked of it.
 * `flutter test` in `example`: the app and its self test with a simulated
   camera whose pictures change with zoom and exposure, with real time and
-  real frames. All 54 checks pass. The test also exercises recovery from a failed video write.
+  real frames. The test also exercises tap-to-focus, long press to reset,
+  the Pause and Resume buttons and recovery from a failed video write.
 * `flutterpi_tool build` of the example. The generated
   `dart_plugin_registrant.dart` registers `CameraPicam` for Linux.
 
 ### On a Raspberry Pi 4
+
+With version 0.2.0 and dart_picam 0.4.0, the example ran under flutter-pi
+with a 1280×720 dummy display. The Logitech C270 and Microsoft LifeCam
+HD-3000 both passed the recording, snapshot and focus capability checks.
+Both cameras correctly reported that they could not select a focus point.
+
+The following measurements are from version 0.1.0.
 
 Raspberry Pi OS (Debian 13, 64 bit), libcamera 0.8.0, dart_picam 0.3.4 with
 `libpicam.so` built on the Pi, flutter-pi from flutterpi_tool 0.14.0 with
@@ -321,8 +330,8 @@ physical HDMI monitor. The Pi drove the monitor at 1920x1080 and 60 Hz.
 * Touch input on a touchscreen.
 * A Raspberry Pi 5, where videos use the software encoder, a Pi Zero
   and other versions of Raspberry Pi OS.
-* A camera with autofocus (Camera Module 3). `setFocusMode()` ran with the
-  fake camera only.
+* A camera with autofocus (Camera Module 3). Focus mode and point selection
+  were tested with a fake camera.
 * A debug build with hot restart.
 * Long recordings, hours of running, two controllers at the same time.
 * The Flutter Linux desktop on a Raspberry Pi instead of flutter-pi.

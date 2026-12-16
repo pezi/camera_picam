@@ -30,7 +30,8 @@ void main() {
     final directory = keep == null
         ? Directory.systemTemp.createTempSync('camera_example')
         : (Directory(keep)..createSync(recursive: true));
-    CameraPlatform.instance = CameraPicam.withBackend(SimulatedBackend());
+    final backend = SimulatedBackend();
+    CameraPlatform.instance = CameraPicam.withBackend(backend);
     final output = Directory.systemTemp.createTempSync('camera_output');
     addTearDown(() {
       CameraPicam.outputDirectory = null;
@@ -47,6 +48,18 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
     expect(page.controller, isNotNull, reason: page.message);
+
+    await tester.pump();
+    final rect = tester.getRect(find.byKey(page.previewKey));
+    await tester.tapAt(
+      rect.topLeft + Offset(rect.width * .25, rect.height * .75),
+    );
+    await tester.pump();
+    expect(backend.camera.focusPoint?.$1, closeTo(.25, .001));
+    expect(backend.camera.focusPoint?.$2, closeTo(.75, .001));
+    await tester.longPressAt(rect.center);
+    await tester.pump();
+    expect(backend.camera.focusPoint, isNull);
 
     final test = SelfTest(page, directory.path);
     await test.run();
@@ -68,6 +81,13 @@ void main() {
     final original = page.controller;
     await page.toggleRecording();
     expect(page.isRecording, isTrue);
+    await tester.pump();
+    await tester.tap(find.text('Pause'));
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(page.controller!.value.isRecordingPaused, isTrue);
+    await tester.tap(find.text('Resume'));
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(page.controller!.value.isRecordingPaused, isFalse);
     output.deleteSync();
     await page.toggleRecording();
     expect(page.message, startsWith('io'));

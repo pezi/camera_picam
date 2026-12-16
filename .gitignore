@@ -1,6 +1,7 @@
 .dart_tool/
 build/
 pubspec.lock
+pubspec_overrides.yaml
 .flutter-plugins
 .flutter-plugins-dependencies
 .DS_Store

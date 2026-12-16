@@ -5,7 +5,6 @@
 // The cameras of a Raspberry Pi, through dart_picam. This file is the only
 // one that calls libpicam.so, so it runs on a Raspberry Pi only.
 
-import 'dart:io';
 import 'package:dart_picam/dart_picam.dart';
 import 'package:flutter/foundation.dart';
 
@@ -72,6 +71,7 @@ class PicamBackend implements Backend {
       fullHeight: full?.height ?? 0,
       hasZoom: camera.supports('ScalerCrop'),
       hasAutofocus: camera.hasAutofocus,
+      supportsFocusPoint: camera.supportsFocusPoint,
       microphone: camera.microphone,
       minExposureOffset: min is num ? min.toDouble() : 0,
       maxExposureOffset: max is num ? max.toDouble() : 0,
@@ -138,39 +138,20 @@ class _PicamCamera implements BackendCamera {
             : null,
       ),
     );
-    _recording = path;
-    _lengthAtStart = _lengthOf(path);
   }
 
-  /// dart_picam does not say how far a running recording is, and the live
-  /// pictures do not either: for a webcam it leaves the first ones out of
-  /// the video, for a second or more. The file does. Its head is written
-  /// at the start and the pictures follow in blocks of a few kilobytes, so
-  /// a file that has grown has pictures.
   @override
-  bool get recordingHasPictures {
-    final path = _recording;
-    return path == null || _lengthOf(path) > _lengthAtStart;
-  }
+  bool get recordingHasPictures => _camera.recordingHasFrames;
 
-  String? _recording;
-  int _lengthAtStart = 0;
+  @override
+  Future<void> pauseRecording() => _camera.pauseRecording();
 
-  static int _lengthOf(String path) {
-    try {
-      return File(path).lengthSync();
-    } on FileSystemException {
-      return 0;
-    }
-  }
+  @override
+  Future<void> resumeRecording() => _camera.resumeRecording();
 
   @override
   Future<void> stopRecording() async {
-    try {
-      await _camera.stopRecording();
-    } finally {
-      _recording = null;
-    }
+    await _camera.stopRecording();
   }
 
   @override
@@ -206,6 +187,15 @@ class _PicamCamera implements BackendCamera {
     _camera.autofocusMode = on
         ? AutofocusMode.continuous
         : AutofocusMode.manual;
+  }
+
+  @override
+  void setFocusPoint((double, double)? point) {
+    if (point == null) {
+      _camera.resetFocusPoint();
+    } else {
+      _camera.setFocusPoint(point.$1, point.$2);
+    }
   }
 
   @override

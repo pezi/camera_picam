@@ -108,6 +108,7 @@ class CameraSession {
   bool _startingVideo = false;
   bool _previewPaused = false;
   String? _recordingPath;
+  int _recordingId = 0;
   void Function(CameraImageData image)? _recordingCallback;
   Future<XFile>? _stopping;
   int _jpegQuality = 93;
@@ -269,7 +270,7 @@ class CameraSession {
         ExposureMode.auto,
         false,
         info.hasAutofocus ? FocusMode.auto : FocusMode.locked,
-        false,
+        info.supportsFocusPoint,
       ),
     );
   }
@@ -425,15 +426,16 @@ class CameraSession {
     _jpegQuality = quality;
   }
 
-  /// Takes a photo. The live picture stands still for that moment.
+  /// During a recording, capture the actual video frame (including webcam
+  /// size adjustments) without switching to the still configuration.
   Future<XFile> takePicture() async {
     final camera = _open;
     return _guard(() async {
       final path = _newPath('CAP', 'jpg');
       await camera.takePhoto(
         path,
-        width: _sizes.photo?.width,
-        height: _sizes.photo?.height,
+        width: isRecording ? null : _sizes.photo?.width,
+        height: isRecording ? null : _sizes.photo?.height,
         quality: _jpegQuality,
       );
       return XFile(path, mimeType: 'image/jpeg');
@@ -517,6 +519,7 @@ class CameraSession {
         }
         _checkActive();
         _recordingPath = file;
+        _recordingId++;
         _recordingCallback = onFrame;
       });
     } finally {
@@ -524,7 +527,7 @@ class CameraSession {
     }
   }
 
-  // dart_picam 0.3.4 uses io for both ALSA/Opus startup and file failures.
+  // dart_picam uses io for both ALSA/Opus startup and file failures.
   // Match only the native audio diagnostics. Never retry a file write.
   static bool _audioUnavailable(PicamException error) {
     final message = error.errorMsg;
@@ -545,6 +548,43 @@ class CameraSession {
     };
   }
 
+  // A pause before the first encoded picture would leave an empty video
+  // if the user pressed Stop next. Wait just as we do for immediate stops.
+  Future<void> _waitForPictures(BackendCamera camera, int id) async {
+    final waited = Stopwatch()..start();
+    while (!_disposed &&
+        isRecording &&
+        _recordingId == id &&
+        waited.elapsed < firstVideoFrameTimeout &&
+        !camera.recordingHasPictures) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    _checkActive();
+  }
+
+  Future<void> pauseVideo() async {
+    final camera = _open;
+    final id = _recordingId;
+    if (!isRecording || _stopping != null) {
+      throw CameraException('state', 'no active recording');
+    }
+    await _waitForPictures(camera, id);
+    if (!isRecording || _recordingId != id || _stopping != null) {
+      throw CameraException('state', 'recording ended while waiting to pause');
+    }
+    if (!camera.recordingHasPictures) {
+      throw CameraException('timeout', 'no encoded picture to pause on');
+    }
+    await _guard(camera.pauseRecording);
+  }
+
+  Future<void> resumeVideo() async {
+    if (!isRecording || _stopping != null) {
+      throw CameraException('state', 'no active recording');
+    }
+    await _guard(_open.resumeRecording);
+  }
+
   /// Finishes the recording and returns its file.
   ///
   /// A recording without a single picture cannot be finished: dart_picam
@@ -562,15 +602,7 @@ class CameraSession {
     if (path == null) {
       throw CameraException('state', 'no recording is in progress');
     }
-    final waited = Stopwatch()..start();
-    while (!_disposed &&
-        waited.elapsed < firstVideoFrameTimeout &&
-        !camera.recordingHasPictures) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
-    if (_disposed) {
-      throw CameraException('state', 'the camera was disposed');
-    }
+    await _waitForPictures(camera, _recordingId);
     _recordingCallback = null;
     try {
       await _guard(camera.stopRecording);
@@ -635,6 +667,25 @@ class CameraSession {
   void setExposureMode(ExposureMode mode) {
     final camera = _open;
     _guardSync(() => camera.lockExposure(mode == ExposureMode.locked));
+  }
+
+  void setFocusPoint((double, double)? point) {
+    final camera = _open;
+    if (!camera.info.supportsFocusPoint) {
+      if (point == null) return;
+      throw CameraException(
+        'setFocusPointFailed',
+        'the camera has no focus point',
+      );
+    }
+    if (point != null &&
+        !(point.$1 >= 0 && point.$1 <= 1 && point.$2 >= 0 && point.$2 <= 1)) {
+      throw CameraException(
+        'setFocusPointFailed',
+        'focus coordinates must be between 0 and 1',
+      );
+    }
+    _guardSync(() => camera.setFocusPoint(point));
   }
 
   /// Without a lens motor there is nothing to set.

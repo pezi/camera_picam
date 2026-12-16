@@ -1,3 +1,18 @@
+## 0.2.0
+
+**Upgrade required.** This version uses [dart_picam 0.4.0](https://pub.dev/packages/dart_picam/versions/0.4.0).
+Rebuild `libpicam.so` on the Pi for ABI 3 and copy it into the app bundle.
+
+* Pause and resume a recording in one MP4 file. The live preview and
+  `onAvailable` callback continue. An immediate pause waits for encoded video.
+* Take JPEG snapshots at video resolution during recording or while paused.
+* Set and reset a focus point on cameras with autofocus windows. The example
+  adds tap-to-focus, long press to reset, and Pause and Resume buttons.
+
+The example passed 53 checks on each of two USB webcams on a Raspberry Pi 4.
+Focus gestures and point selection passed the simulated tests. Physical
+autofocus still needs testing with a motorised lens.
+
 ## 0.1.0
 
 * First version: the `camera` plugin for flutter-pi on a Raspberry Pi, on top

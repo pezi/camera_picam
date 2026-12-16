@@ -23,6 +23,7 @@ class BackendCameraInfo {
     this.fullHeight = 0,
     this.hasZoom = false,
     this.hasAutofocus = false,
+    this.supportsFocusPoint = false,
     this.microphone,
     this.minExposureOffset = 0,
     this.maxExposureOffset = 0,
@@ -48,6 +49,7 @@ class BackendCameraInfo {
 
   /// Whether the camera has a lens motor.
   final bool hasAutofocus;
+  final bool supportsFocusPoint;
 
   /// The microphone built into the camera, as with most USB webcams.
   final String? microphone;
@@ -119,6 +121,8 @@ abstract class BackendCamera {
   /// file yet. A recording without any cannot be finished.
   bool get recordingHasPictures;
 
+  Future<void> pauseRecording();
+  Future<void> resumeRecording();
   Future<void> stopRecording();
 
   /// Failures while a recording runs.
@@ -134,6 +138,9 @@ abstract class BackendCamera {
 
   /// Continuous autofocus on, or the lens stays where it is.
   void setContinuousFocus(bool on);
+
+  /// Normalised coordinates from the top left, or null to reset.
+  void setFocusPoint((double, double)? point);
 
   Future<void> dispose();
 }

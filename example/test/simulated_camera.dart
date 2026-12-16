@@ -15,8 +15,6 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:camera_picam/src/backend.dart';
-import 'package:camera_platform_interface/camera_platform_interface.dart'
-    show CameraException;
 
 class SimulatedBackend implements Backend {
   static const cameras = <BackendCameraInfo>[
@@ -27,6 +25,8 @@ class SimulatedBackend implements Backend {
       fullWidth: 1920,
       fullHeight: 1440,
       hasZoom: true,
+      hasAutofocus: true,
+      supportsFocusPoint: true,
       minExposureOffset: -8,
       maxExposureOffset: 8,
     ),
@@ -44,9 +44,11 @@ class SimulatedBackend implements Backend {
   @override
   Future<List<BackendCameraInfo>> listCameras() async => cameras;
 
+  late SimulatedCamera camera;
+
   @override
   Future<BackendCamera> open(int index) async =>
-      SimulatedCamera(cameras[index]);
+      camera = SimulatedCamera(cameras[index]);
 }
 
 class _Frame implements BackendFrame {
@@ -78,6 +80,7 @@ class SimulatedCamera implements BackendCamera {
   double _zoom = 1;
   double _exposure = 0;
   String? _recording;
+  late int _videoWidth, _videoHeight;
 
   /// The scene as the camera sees it now, without noise.
   Uint8List? _still;
@@ -148,7 +151,8 @@ class SimulatedCamera implements BackendCamera {
     required int quality,
   }) async {
     if (_recording != null) {
-      throw CameraException('busy', 'the camera is recording');
+      width = _videoWidth;
+      height = _videoHeight;
     }
     final w = width ?? info.fullWidth, h = height ?? info.fullHeight;
     final decoded = Completer<ui.Image>();
@@ -177,10 +181,23 @@ class SimulatedCamera implements BackendCamera {
     int audioBitrate = 0,
   }) async {
     _recording = path;
+    _videoWidth = width;
+    _videoHeight = height;
   }
 
   @override
   bool get recordingHasPictures => true;
+
+  @override
+  Future<void> pauseRecording() async {}
+
+  @override
+  Future<void> resumeRecording() async {}
+
+  (double, double)? focusPoint;
+
+  @override
+  void setFocusPoint((double, double)? point) => focusPoint = point;
 
   @override
   Future<void> stopRecording() async {

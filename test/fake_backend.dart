@@ -121,6 +121,8 @@ class FakeCamera implements BackendCamera {
   bool rotated = false;
   bool listening = false;
   bool recording = false;
+  bool paused = false;
+  (double, double)? focusPoint;
 
   /// What frames() was asked for.
   int? frameWidth;
@@ -222,9 +224,6 @@ class FakeCamera implements BackendCamera {
     if (error != null) {
       throw error;
     }
-    if (recording) {
-      throw PicamException(PicamErrorCode.busy, 'the camera is recording');
-    }
     photos.add(<String, Object?>{
       'path': path,
       'width': width,
@@ -264,7 +263,17 @@ class FakeCamera implements BackendCamera {
   }
 
   @override
+  Future<void> pauseRecording() async => paused = true;
+
+  @override
+  Future<void> resumeRecording() async => paused = false;
+
+  @override
+  void setFocusPoint((double, double)? point) => focusPoint = point;
+
+  @override
   Future<void> stopRecording() async {
+    paused = false;
     stops++;
     if (!recording) {
       throw PicamException(PicamErrorCode.state, 'no recording is in progress');

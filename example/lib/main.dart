@@ -68,7 +68,7 @@ class CameraPageState extends State<CameraPage> {
   double minExposure = 0;
   double maxExposure = 0;
 
-  DateTime? _recordingSince;
+  Stopwatch? _recordingTimer;
   Timer? _ticker;
   bool _opening = false;
   bool _recordingChange = false;
@@ -200,6 +200,35 @@ class CameraPageState extends State<CameraPage> {
 
   bool get isRecording => controller?.value.isRecordingVideo ?? false;
 
+  void _focusAt(TapUpDetails details) {
+    final size = previewKey.currentContext?.size;
+    if (size == null || size.isEmpty) return;
+    final p = details.localPosition;
+    final point = Offset(
+      (p.dx / size.width).clamp(0, 1),
+      (p.dy / size.height).clamp(0, 1),
+    );
+    _try((camera) => camera.setFocusPoint(point));
+  }
+
+  Future<void> togglePause() async {
+    if (!isRecording || _opening || _recordingChange) return;
+    setState(() => _recordingChange = true);
+    try {
+      await _try((camera) async {
+        if (camera.value.isRecordingPaused) {
+          await camera.resumeVideoRecording();
+          _recordingTimer?.start();
+        } else {
+          await camera.pauseVideoRecording();
+          _recordingTimer?.stop();
+        }
+      });
+    } finally {
+      if (mounted) setState(() => _recordingChange = false);
+    }
+  }
+
   Future<void> toggleRecording() async {
     final camera = controller;
     if (camera == null || _opening || _recordingChange) return;
@@ -216,7 +245,7 @@ class CameraPageState extends State<CameraPage> {
           const Duration(seconds: 1),
           (_) => setState(() {}),
         );
-        _recordingSince = DateTime.now();
+        _recordingTimer = Stopwatch()..start();
       }
       _say('');
     } on CameraException catch (e) {
@@ -230,7 +259,7 @@ class CameraPageState extends State<CameraPage> {
       if (stopping) {
         _ticker?.cancel();
         _ticker = null;
-        _recordingSince = null;
+        _recordingTimer = null;
       }
       if (mounted) setState(() => _recordingChange = false);
     }
@@ -263,7 +292,15 @@ class CameraPageState extends State<CameraPage> {
                     ? Text(message, textAlign: TextAlign.center)
                     : KeyedSubtree(
                         key: previewKey,
-                        child: CameraPreview(camera),
+                        child: GestureDetector(
+                          onTapUp: camera.value.focusPointSupported
+                              ? _focusAt
+                              : null,
+                          onLongPress: !camera.value.focusPointSupported
+                              ? null
+                              : () => _try((c) => c.setFocusPoint(null)),
+                          child: CameraPreview(camera),
+                        ),
                       ),
               ),
             ),
@@ -275,7 +312,8 @@ class CameraPageState extends State<CameraPage> {
   }
 
   Widget _panel(CameraController? camera) {
-    final since = _recordingSince;
+    final timer = _recordingTimer;
+    final paused = camera?.value.isRecordingPaused ?? false;
     final busy = _opening || _recordingChange;
     final size = camera?.value.previewSize;
     return ColoredBox(
@@ -297,7 +335,7 @@ class CameraPageState extends State<CameraPage> {
             ),
           const SizedBox(height: 12),
           FilledButton.icon(
-            onPressed: camera == null || busy || isRecording ? null : takePhoto,
+            onPressed: camera == null || busy ? null : takePhoto,
             icon: const Icon(Icons.photo_camera),
             label: const Text('Photo'),
           ),
@@ -306,12 +344,18 @@ class CameraPageState extends State<CameraPage> {
             onPressed: camera == null || busy ? null : toggleRecording,
             icon: Icon(isRecording ? Icons.stop : Icons.videocam),
             label: Text(
-              since == null
-                  ? 'Video'
-                  : 'Stop  ${DateTime.now().difference(since).inSeconds} s',
+              timer == null ? 'Video' : 'Stop  ${timer.elapsed.inSeconds} s',
             ),
           ),
           const SizedBox(height: 8),
+          if (isRecording) ...[
+            OutlinedButton.icon(
+              onPressed: busy ? null : togglePause,
+              icon: Icon(paused ? Icons.play_arrow : Icons.pause),
+              label: Text(paused ? 'Resume' : 'Pause'),
+            ),
+            const SizedBox(height: 8),
+          ],
           OutlinedButton.icon(
             onPressed: cameras.length < 2 || busy || isRecording
                 ? null

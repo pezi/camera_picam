@@ -918,18 +918,96 @@ void main() {
       );
     });
 
-    test('a recording cannot be paused', () async {
+    test(
+      'recording pauses, snapshots work, then resume and stop paused',
+      () async {
+        final controller = await start(preset: ResolutionPreset.high);
+        await controller.startVideoRecording();
+        await controller.takePicture();
+        await controller.pauseVideoRecording();
+        expect(controller.value.isRecordingPaused, isTrue);
+        expect(backend.camera.paused, isTrue);
+        await controller.takePicture();
+        expect(backend.camera.photos, hasLength(2));
+        for (final photo in backend.camera.photos) {
+          expect(photo['width'], isNull);
+          expect(photo['height'], isNull);
+        }
+        await controller.resumeVideoRecording();
+        expect(controller.value.isRecordingPaused, isFalse);
+        expect(backend.camera.paused, isFalse);
+        await controller.pauseVideoRecording();
+        final file = await controller.stopVideoRecording();
+        expect(file.path, backend.camera.recordings.single['path']);
+        expect(controller.value.isRecordingVideo, isFalse);
+        await controller.startVideoRecording();
+        expect(controller.value.isRecordingPaused, isFalse);
+        await controller.stopVideoRecording();
+      },
+    );
+
+    test('immediate pause waits for a real video frame', () async {
       final controller = await start();
+      final camera = backend.camera..recordingNeedsPictures = true;
       await controller.startVideoRecording();
-      await expectLater(
+      final paused = controller.pauseVideoRecording();
+      expect(camera.paused, isFalse);
+      camera.emit();
+      await paused;
+      expect(camera.paused, isTrue);
+      await controller.stopVideoRecording();
+    });
+
+    test(
+      'pause timeout leaves the recording running and can be retried',
+      () async {
+        platform.firstVideoFrameTimeout = const Duration(milliseconds: 50);
+        final controller = await start();
+        backend.camera.recordingNeedsPictures = true;
+        await controller.startVideoRecording();
+        await expectLater(
+          controller.pauseVideoRecording(),
+          throwsCamera('timeout'),
+        );
+        expect(controller.value.isRecordingPaused, isFalse);
+        expect(backend.camera.paused, isFalse);
+        backend.camera.emit();
+        await controller.pauseVideoRecording();
+        expect(backend.camera.paused, isTrue);
+        await controller.stopVideoRecording();
+      },
+    );
+
+    test('stop cancels a pause waiting for its first frame', () async {
+      final controller = await start();
+      backend.camera.recordingNeedsPictures = true;
+      await controller.startVideoRecording();
+      final pending = expectLater(
         controller.pauseVideoRecording(),
-        throwsCamera('unsupported'),
+        throwsCamera('state'),
       );
-      expect(controller.value.isRecordingPaused, isFalse);
-      await expectLater(
-        platform.resumeVideoRecording(controller.cameraId),
-        throwsPlatform('unsupported'),
-      );
+      final stopping = controller.stopVideoRecording();
+      backend.camera.emit();
+      await stopping;
+      await pending;
+      expect(backend.camera.paused, isFalse);
+    });
+
+    test('focus points are advertised, forwarded and cleared', () async {
+      backend.cameras = const [
+        BackendCameraInfo(
+          index: 0,
+          id: 'af',
+          hasAutofocus: true,
+          supportsFocusPoint: true,
+        ),
+      ];
+      final controller = await start();
+      expect(controller.value.focusPointSupported, isTrue);
+      await controller.setFocusPoint(const Offset(.1, .95));
+      expect(backend.camera.focusPoint, (.1, .95));
+      await controller.setFocusPoint(null);
+      expect(backend.camera.focusPoint, isNull);
     });
 
     test('the camera cannot be changed during a recording', () async {

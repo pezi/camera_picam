@@ -630,13 +630,30 @@ class SelfTest {
     );
     final started = watch.elapsedMilliseconds;
     check(camera.value.isRecordingVideo, 'a recording starts ($started ms)');
-    final photo = await failureOf(() => _capture(camera.takePicture));
+    await pause(2500);
+    final photo = await _capture(camera.takePicture);
+    final size = camera.value.previewSize!;
+    final dimensions = (size.width.round(), size.height.round());
     check(
-      photo != null && !camera.value.isTakingPicture,
-      'a photo during the recording is refused, and the next one is possible: '
-      '${photo?.code}',
+      await sizeOf(photo.path) == dimensions && !camera.value.isTakingPicture,
+      'snapshot at video resolution $dimensions while recording',
     );
-    await pause(5000);
+    await camera.pauseVideoRecording();
+    final before = pictures;
+    await pause(1000);
+    final pausedPhoto = await _capture(camera.takePicture);
+    check(
+      camera.value.isRecordingPaused &&
+          pictures > before &&
+          await sizeOf(pausedPhoto.path) == dimensions,
+      'preview, image callback and snapshot while paused',
+    );
+    await camera.resumeVideoRecording();
+    check(
+      !camera.value.isRecordingPaused && camera.value.isRecordingVideo,
+      'recording resumes',
+    );
+    await pause(2500);
     await screen('recording');
     watch.reset();
     final video = await _capture(camera.stopVideoRecording);
@@ -666,21 +683,27 @@ class SelfTest {
     final point = await failureOf(
       () => camera.setFocusPoint(const Offset(0.5, 0.5)),
     );
+    check(flash != null, 'unsupported flash mode is refused');
+    check(
+      camera.value.focusPointSupported
+          ? point == null
+          : point?.code == 'setFocusPointFailed',
+      'focus point agrees with the advertised capability',
+    );
+    await camera.setFocusPoint(null);
     await camera.startVideoRecording();
-    final paused = await failureOf(() => camera.pauseVideoRecording());
-    // stopped at once: the plug-in waits until the video has pictures
     final stopping = Stopwatch()..start();
+    await camera.pauseVideoRecording();
+    check(
+      camera.value.isRecordingPaused,
+      'immediate pause waits for encoded video',
+    );
     final short = await _capture(camera.stopVideoRecording);
     stopping.stop();
-    check(
-      flash != null && point != null && paused != null,
-      'flash, focus point and pausing a recording are refused with a '
-      'CameraException: ${flash?.code}, ${point?.code}, ${paused?.code}',
-    );
     final bytes = File(short.path).lengthSync();
     check(
       bytes > 1000 && !camera.value.isRecordingVideo,
-      'a recording that is stopped at once is still a video: '
+      'a recording stopped while paused is still a video: '
       '${short.path.split('/').last}, ${bytes ~/ 1024} KB, the stop took '
       '${stopping.elapsedMilliseconds} ms',
     );

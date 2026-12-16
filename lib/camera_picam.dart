@@ -81,7 +81,7 @@ class CameraPicam extends CameraPlatform {
   @visibleForTesting
   Duration firstFrameTimeout = const Duration(seconds: 10);
 
-  /// How long `stopVideoRecording()` waits for the first pictures of a
+  /// How long pause and stop wait for the first encoded picture of a
   /// recording that was started just before.
   @visibleForTesting
   Duration firstVideoFrameTimeout = const Duration(seconds: 5);
@@ -387,19 +387,12 @@ class CameraPicam extends CameraPlatform {
 
   @override
   Future<void> pauseVideoRecording(int cameraId) {
-    return _call(cameraId, (session) {
-      throw CameraException(
-        'unsupported',
-        'a recording cannot be paused; stop it and start a new one',
-      );
-    });
+    return _call(cameraId, (session) => session.pauseVideo());
   }
 
   @override
   Future<void> resumeVideoRecording(int cameraId) {
-    return _call(cameraId, (session) {
-      throw CameraException('unsupported', 'a recording cannot be paused');
-    });
+    return _call(cameraId, (session) => session.resumeVideo());
   }
 
   @override
@@ -471,14 +464,11 @@ class CameraPicam extends CameraPlatform {
 
   @override
   Future<void> setFocusPoint(int cameraId, Point<double>? point) {
-    return _call(cameraId, (session) {
-      if (point != null) {
-        throw CameraException(
-          'setFocusPointFailed',
-          'the camera has no focus point',
-        );
-      }
-    });
+    return _call(
+      cameraId,
+      (session) =>
+          session.setFocusPoint(point == null ? null : (point.x, point.y)),
+    );
   }
 
   // The controller passes the zoom calls on without a look at their
