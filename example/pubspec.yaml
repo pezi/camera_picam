@@ -1,0 +1,25 @@
+name: camera_picam_example
+description: A camera app for flutter-pi that uses only the camera package; camera_picam connects it to the Raspberry Pi camera.
+publish_to: 'none'
+version: 1.0.0
+
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  camera: ^0.12.2
+  # the one line that makes the camera package work on a Raspberry Pi
+  camera_picam:
+    path: ..
+
+dev_dependencies:
+  camera_platform_interface: ^2.14.0
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

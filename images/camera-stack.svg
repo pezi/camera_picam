@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="510" viewBox="0 0 940 510"
+     role="img" aria-labelledby="title description" font-family="Arial, Helvetica, sans-serif">
+  <title id="title">How Flutter camera calls reach a Raspberry Pi camera</title>
+  <desc id="description">An app uses the camera package. Flutter routes calls through camera_platform_interface to camera_picam, the Linux implementation of CameraPlatform. It uses dart_picam, which calls libpicam.so through Dart FFI. The native library uses libcamera to access Pi cameras and USB webcams.</desc>
+
+  <rect width="940" height="510" rx="20" fill="#f3f7fb"/>
+  <g stroke="#658095" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M88 128v48m-8-8 8 8 8-8"/>
+    <path d="M88 286v48m-8-8 8 8 8-8"/>
+  </g>
+  <g font-size="20" fill="#405d70">
+    <text x="140" y="162">via camera_platform_interface</text>
+    <text x="140" y="320">via Picam and PiCamera</text>
+  </g>
+
+  <!-- Flutter app -->
+  <rect x="24" y="24" width="892" height="104" rx="16" fill="white" stroke="#cad9e6" stroke-width="2"/>
+  <g transform="translate(88 76)">
+    <rect x="-32" y="-32" width="64" height="64" rx="14" fill="#e1f1ff"/>
+    <g fill="none" stroke="#0869b2" stroke-width="3.2" stroke-linejoin="round">
+      <path d="M-16-11h6l4-6H6l4 6h6q5 0 5 5v17q0 5-5 5h-32q-5 0-5-5V-6q0-5 5-5Z"/>
+      <circle cy="2" r="8.5"/>
+    </g>
+  </g>
+  <text x="140" y="86" font-size="30" font-weight="bold" fill="#122d46">camera</text>
+  <path d="M398 48v56" stroke="#cad9e6" stroke-width="2"/>
+  <text x="428" y="70" font-size="24" font-weight="bold" fill="#122d46">Flutter API used by your app</text>
+  <text x="428" y="101" font-size="20" fill="#385469">CameraController and CameraPreview</text>
+
+  <!-- Registered Linux implementation -->
+  <rect x="24" y="182" width="892" height="104" rx="16" fill="#005a56"/>
+  <g transform="translate(88 234)">
+    <rect x="-32" y="-32" width="64" height="64" rx="14" fill="#a2f4d8"/>
+    <path d="M-20-9h38L9-18M20 9h-38l9 9" fill="none" stroke="#005a56"
+          stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="140" y="244" font-size="30" font-weight="bold" fill="white">camera_picam</text>
+  <path d="M398 206v56" stroke="#50918d" stroke-width="2"/>
+  <text x="428" y="228" font-size="24" font-weight="bold" fill="white">Raspberry Pi plugin for flutter-pi</text>
+  <text x="428" y="259" font-size="20" fill="#dcfff6">Implements CameraPlatform for Linux.</text>
+
+  <!-- Dart bindings and native camera stack -->
+  <rect x="24" y="340" width="892" height="104" rx="16" fill="white" stroke="#cad9e6" stroke-width="2"/>
+  <g transform="translate(88 392)">
+    <rect x="-32" y="-32" width="64" height="64" rx="14" fill="#e1f1ff"/>
+    <g fill="none" stroke="#0869b2" stroke-width="3" stroke-linecap="round">
+      <rect x="-15" y="-15" width="30" height="30" rx="4"/>
+      <rect x="-7" y="-7" width="14" height="14" rx="2"/>
+      <path d="M-8-21v6M0-21v6M8-21v6M-8 15v6M0 15v6M8 15v6M-21-8h6M-21 0h6M-21 8h6M15-8h6M15 0h6M15 8h6"/>
+    </g>
+  </g>
+  <text x="140" y="402" font-size="30" font-weight="bold" fill="#122d46">dart_picam</text>
+  <path d="M398 364v56" stroke="#cad9e6" stroke-width="2"/>
+  <text x="428" y="386" font-size="24" font-weight="bold" fill="#122d46">Dart camera library</text>
+  <text x="428" y="417" font-size="20" fill="#385469">Calls the native library through dart:ffi.</text>
+
+  <g font-size="21" fill="#25435a" font-weight="bold">
+    <text x="140" y="484">libpicam.so</text>
+    <text x="359" y="484">libcamera</text>
+    <text x="564" y="484">Pi camera or USB webcam</text>
+  </g>
+  <path d="M88 445v31h31m-7-7 7 7-7 7M278 476h57m-7-7 7 7-7 7M482 476h57m-7-7 7 7-7 7"
+        fill="none" stroke="#658095" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
