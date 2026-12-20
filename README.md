@@ -1,5 +1,10 @@
 # camera_picam
 
+[![pub package](https://img.shields.io/pub/v/camera_picam.svg)](https://pub.dev/packages/camera_picam)
+[![Pub Points](https://img.shields.io/pub/points/camera_picam)](https://pub.dev/packages/camera_picam/score)
+[![BSD License](https://img.shields.io/github/license/pezi/camera_picam)](https://opensource.org/license/bsd-3-clause)
+
+
 The official Flutter [camera](https://pub.dev/packages/camera) plugin on a
 Raspberry Pi with [flutter-pi](https://github.com/ardera/flutter-pi): Pi
 cameras and USB webcams, through libcamera and
@@ -12,7 +17,7 @@ An app that uses `package:camera` keeps its code. `CameraController`,
 
 ![Flutter camera calls go through camera_picam on Linux to dart_picam and libcamera.](https://raw.githubusercontent.com/pezi/camera_picam/main/images/camera-stack.svg)
 
-> **Version 0.2.0** requires dart_picam 0.4.0. Rebuild `libpicam.so`
+> **Version 0.2.1** requires dart_picam 0.4.0. Rebuild `libpicam.so`
 > on the Pi (ABI 3) and copy it into the app bundle. Recording controls
 > and snapshots were tested on a Pi 4 with two USB webcams. A camera with
 > a motorised autofocus lens has yet to be tested.
@@ -25,7 +30,7 @@ An app that uses `package:camera` keeps its code. `CameraController`,
    ```yaml
    dependencies:
      camera: ^0.12.2
-     camera_picam: ^0.2.0
+     camera_picam: ^0.2.1
    ```
 
 2. Build `libpicam.so` on the Pi, as the
@@ -142,14 +147,55 @@ Accepted without effect: locking the capture orientation,
   `CameraException`. The controller of the camera package then still says
   `isRecordingVideo`, as on every platform after a failed stop; dispose it
   and create a new one. The example does this automatically.
-* **Other plug-ins of the app need their own support for flutter-pi.** The
-  example of the camera package plays its video with `video_player`, which
-  has none; `path_provider` works.
+* **Playback** uses the [GStreamer video player](#video-playback-on-flutter-pi)
+  provided by flutter-pi. Recording works independently of the player.
 * **A video needs an H.264 encoder**: the hardware encoder of the Raspberry
   Pi 4 and earlier, or the software encoder of dart_picam on a Pi 5.
 * **Failures** of `availableCameras()` and `initialize()` are
   `CameraException`s whose code is the error code of dart_picam, e.g.
   `libraryNotFound` when `libpicam.so` is missing, `noCamera`, `busy`.
+
+## Video playback on flutter-pi
+
+[flutter-pi](https://github.com/ardera/flutter-pi#gstreamer-video-player)
+can play recordings with `video_player`. Use a flutter-pi executable built
+with GStreamer support. The Pi 4 test used the executable shipped in the
+flutterpi_tool app bundle. Installing runtime packages alone cannot add the
+player to an executable built without it.
+
+On Raspberry Pi OS Trixie, install the MP4 and H.264 plugins on the Pi.
+
+```bash
+sudo apt install gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
+```
+
+For an app that already uses `video_player`, add the
+[flutter-pi adapter](https://pub.dev/packages/flutterpi_gstreamer_video_player)
+with `flutter pub add flutterpi_gstreamer_video_player`. In the flutter-pi
+entry point, register it before creating any player.
+
+```dart
+import 'package:flutterpi_gstreamer_video_player/flutterpi_gstreamer_video_player.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  FlutterpiVideoPlayer.registerWith();
+  runApp(const MyApp());
+}
+```
+
+Keep using the usual `VideoPlayer` widget. On our **Pi 4 with GStreamer 1.26**,
+`VideoPlayerController.file` failed to negotiate a video format with the
+hardware decoder. For H.264 MP4 files, the example uses the
+[`pi4Player` helper](https://github.com/pezi/camera_picam/blob/main/example/lib/playback.dart)
+to select `v4l2h264dec` and request I420 frames in DMA buffers. To adapt
+the official `camera` example, copy the helper and use
+`pi4Player(videoFile!.path)` in place of
+`VideoPlayerController.file(File(videoFile!.path))` on this target.
+
+This pipeline plays **video only**. It leaves any audio track in the file
+intact. It requires the Pi 4 hardware decoder and was tested with local
+recordings at 640×480 and 1280×720.
 
 ## Settings
 
@@ -191,13 +237,22 @@ that.
 camera, resolution, zoom and exposure. While recording, use Photo for a
 snapshot or Pause and Resume to omit part of the recording. On cameras
 with focus windows, tap the preview to focus and long press to reset.
-It imports `package:camera` only.
+All camera operations use `package:camera`.
 
 ```bash
 cd example
 ./deploy.sh pi@raspberrypi.local
 # on the Pi
 cd ~/camera_picam_example && ./flutter-pi --release .
+```
+
+For [video playback on a Pi 4](#video-playback-on-flutter-pi), start the
+example from its app directory with the following command. Record a clip,
+tap **Stop**, then **Play last video**. Close the looping video with **×**
+to return to the camera.
+
+```bash
+CAMERA_EXAMPLE_PLAYBACK=pi4 ./flutter-pi --release .
 ```
 
 Its self test runs without anybody in front of the Pi and without a screen:
@@ -243,6 +298,13 @@ With version 0.2.0 and dart_picam 0.4.0, the example ran under flutter-pi
 with a 1280×720 dummy display. The Logitech C270 and Microsoft LifeCam
 HD-3000 both passed the recording, snapshot and focus capability checks.
 Both cameras correctly reported that they could not select a focus point.
+
+With a Camera Module 2 (IMX219) and HDMI output, the example recorded
+a 720p MP4, played it twice and recorded another clip. In a separate
+test, the official `camera` 0.12.2 example used `video_player` 2.14.1,
+`flutterpi_gstreamer_video_player` 0.2.0 and the Pi 4 pipeline above.
+The rendered thumbnail showed the exposure change halfway through a
+four-second clip and returned to the original brightness when it looped.
 
 The following measurements are from version 0.1.0.
 
@@ -306,9 +368,10 @@ cameras, the Pi camera as the back camera. A tap opens the camera and
 `CameraPreview` shows a moving picture. The photo button saves a JPEG of
 640x480, the video button an MP4 of 640x480 with 123 pictures in 4.1
 seconds. After pausing and resuming the preview the picture moves again,
-and the example changes to each webcam and takes a photo with it. The only
-error is the one of `video_player`, which the example uses to play the
-video: `init() has not been implemented`.
+and the example changes to each webcam and takes a photo with it. In this
+original run, `video_player` reported `init() has not been implemented`
+because the app had no playback adapter registered. See the
+[working setup](#video-playback-on-flutter-pi) above.
 
 Three faults showed on the Pi and were fixed before this version:
 `CameraPreview` failed for a moment while an app changed the camera, a

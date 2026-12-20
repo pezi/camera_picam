@@ -1,3 +1,15 @@
+## 0.2.1
+
+* Correct the README to explain how flutter-pi supports `video_player`
+  through GStreamer and how to register the playback adapter.
+* Add **Play last video** to the example. Set `CAMERA_EXAMPLE_PLAYBACK=pi4`
+  to enable looping, video-only playback with the Pi 4 H.264 decoder.
+  Recordings keep their audio tracks.
+
+Tested playback of 640×480 and 1280×720 recordings on a Raspberry Pi 4
+with a Camera Module 2 and HDMI output. The camera API and native ABI
+are unchanged.
+
 ## 0.2.0
 
 **Upgrade required.** This version uses [dart_picam 0.4.0](https://pub.dev/packages/dart_picam/versions/0.4.0).

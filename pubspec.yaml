@@ -2,7 +2,7 @@ name: camera_picam
 description: >-
   Raspberry Pi implementation of the camera plugin for flutter-pi: Pi cameras
   and USB webcams through libcamera and dart_picam, without a native plug-in.
-version: 0.2.0
+version: 0.2.1
 repository: https://github.com/pezi/camera_picam
 issue_tracker: https://github.com/pezi/camera_picam/issues
 

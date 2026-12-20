@@ -2,11 +2,12 @@
 // source code is governed by a BSD-style license that can be found in the
 // LICENSE file.
 
-// A camera app for flutter-pi that uses nothing but the camera package:
+// A camera app for flutter-pi that uses the camera package for capture:
 // live picture, photo, video, zoom and exposure. The same code runs on a
 // phone. On a Raspberry Pi the package camera_picam connects it to the
 // camera; it is named in pubspec.yaml and nowhere in this code.
 //
+//   CAMERA_EXAMPLE_PLAYBACK=pi4     enables silent MP4 playback on a Pi 4
 //   CAMERA_EXAMPLE_CAMERA=1          starts with the second camera
 //   CAMERA_EXAMPLE_SELFTEST=/tmp/t   runs the self test, see self_test.dart
 
@@ -16,10 +17,12 @@ import 'dart:io';
 import 'package:camera/camera.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'playback.dart';
 import 'self_test.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  if (pi4Playback) registerPlayback();
   runApp(const CameraApp());
 }
 
@@ -61,6 +64,7 @@ class CameraPageState extends State<CameraPage> {
   String message = 'Looking for cameras';
   String? lastFile;
   String? lastPhoto;
+  String? lastVideo;
 
   double zoom = 1;
   double maxZoom = 1;
@@ -237,7 +241,7 @@ class CameraPageState extends State<CameraPage> {
     try {
       if (stopping) {
         final video = await camera.stopVideoRecording();
-        if (mounted) lastFile = video.path;
+        if (mounted) lastFile = lastVideo = video.path;
       } else {
         await camera.startVideoRecording();
         if (!mounted || camera != controller) return;
@@ -348,6 +352,19 @@ class CameraPageState extends State<CameraPage> {
             ),
           ),
           const SizedBox(height: 8),
+          if (pi4Playback && lastVideo != null && !isRecording) ...[
+            OutlinedButton.icon(
+              onPressed: busy
+                  ? null
+                  : () => showDialog<void>(
+                      context: context,
+                      builder: (_) => PlaybackDialog(path: lastVideo!),
+                    ),
+              icon: const Icon(Icons.play_arrow),
+              label: const Text('Play last video'),
+            ),
+            const SizedBox(height: 8),
+          ],
           if (isRecording) ...[
             OutlinedButton.icon(
               onPressed: busy ? null : togglePause,
