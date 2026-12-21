@@ -68,6 +68,7 @@ class FakeBackend implements Backend {
 
   /// Whether a camera delivers a first frame by itself when it is started.
   bool firstFrame = true;
+  bool textures = false;
 
   /// The size a camera delivers instead of the one asked for, as a webcam
   /// does with its nearest size.
@@ -103,7 +104,32 @@ class FakeBackend implements Backend {
   }
 }
 
-class FakeCamera implements BackendCamera {
+class FakeCamera implements BackendCamera, TextureBackend {
+  @override
+  bool textureActive = false;
+  bool texturePaused = false;
+  bool deliverFrames = false;
+  int detachCount = 0;
+
+  @override
+  int? attachTexture() {
+    textureActive = _backend.textures;
+    return textureActive ? 17 : null;
+  }
+
+  @override
+  bool updateTexture({required bool deliverFrames, required bool paused}) {
+    this.deliverFrames = deliverFrames;
+    texturePaused = paused;
+    return textureActive;
+  }
+
+  @override
+  void detachTexture() {
+    textureActive = false;
+    detachCount++;
+  }
+
   FakeCamera(this._backend, this.info);
 
   final FakeBackend _backend;

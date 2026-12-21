@@ -303,7 +303,7 @@ class CameraPicam extends CameraPlatform {
     if (session == null) {
       return const SizedBox.expand();
     }
-    return PicamPreview(image: session.image);
+    return PicamPreview(image: session.image, texture: session.texture);
   }
 
   @override

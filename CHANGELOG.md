@@ -1,3 +1,18 @@
+## 0.3.0
+
+* Use a GPU texture automatically for `CameraPreview` on compatible
+  flutter-pi builds with dart_picam 0.5.0. Existing apps keep their
+  `camera` code. With dart_picam 0.4.x the plugin uses CPU preview.
+* Preserve the camera aspect ratio, support preview pause and resume,
+  and deliver BGRA frames for image streams and recording callbacks.
+* Fall back to CPU preview on GPU errors and retry after 2, 4 and 8 seconds.
+* Check MP4 duration against active recording time in the example self-test.
+  Save the screenshot after stopping so screen capture cannot extend the video.
+
+For GPU preview, install `libegl-dev libgles-dev libdrm-dev` and rebuild
+`libpicam.so` from dart_picam 0.5.0. The native ABI remains at version 3.
+Tested on a Pi 4, Pi 3 B+ and Zero 2 W using a virtual display.
+
 ## 0.2.1
 
 * Correct the README to explain how flutter-pi supports `video_player`

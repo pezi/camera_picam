@@ -12,12 +12,35 @@ import 'package:flutter/widgets.dart';
 /// `CameraPreview` gives it a box with the proportions of the picture. In a
 /// box with other proportions the picture keeps its own and is centred.
 class PicamPreview extends StatelessWidget {
-  const PicamPreview({super.key, required this.image});
+  const PicamPreview({super.key, required this.image, this.texture});
+
+  final ValueListenable<({int id, int width, int height})?>? texture;
 
   final ValueListenable<ui.Image?> image;
 
   @override
   Widget build(BuildContext context) {
+    final texture = this.texture;
+    if (texture == null) return _cpu();
+    return ValueListenableBuilder<({int id, int width, int height})?>(
+      valueListenable: texture,
+      builder: (context, frame, child) => frame == null
+          ? _cpu()
+          : FittedBox(
+              fit: BoxFit.contain,
+              child: SizedBox(
+                width: frame.width.toDouble(),
+                height: frame.height.toDouble(),
+                child: Texture(
+                  textureId: frame.id,
+                  filterQuality: FilterQuality.low,
+                ),
+              ),
+            ),
+    );
+  }
+
+  Widget _cpu() {
     return ValueListenableBuilder<ui.Image?>(
       valueListenable: image,
       builder: (BuildContext context, ui.Image? picture, Widget? child) {

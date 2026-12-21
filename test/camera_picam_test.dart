@@ -122,6 +122,82 @@ void main() {
   ValueListenable<ui.Image?> shown(CameraController controller) =>
       (controller.buildPreview() as PicamPreview).image;
 
+  test('texture handles pause, image stream and disposal', () async {
+    backend.textures = true;
+    final controller = await start();
+    final camera = backend.camera;
+    final view = controller.buildPreview() as PicamPreview;
+    expect(view.texture!.value?.id, 17);
+    expect(camera.deliverFrames, isFalse);
+    await controller.pausePreview();
+    expect(camera.texturePaused, isTrue);
+    await controller.resumePreview();
+    expect(camera.texturePaused, isFalse);
+    final image = Completer<CameraImage>();
+    await controller.startImageStream(image.complete);
+    expect(camera.deliverFrames, isTrue);
+    camera.emit();
+    await image.future;
+    expect(view.image.value, isNull);
+    await controller.stopImageStream();
+    expect(camera.deliverFrames, isFalse);
+    await controller.dispose();
+    expect(camera.detachCount, 1);
+    expect(view.texture!.value?.id, isNull);
+  });
+
+  test('a failed texture resumes CPU preview on the next frame', () async {
+    backend.textures = true;
+    final controller = await start();
+    final view = controller.buildPreview() as PicamPreview;
+    backend.camera.textureActive = false;
+    backend.camera.emit();
+    await until(() => view.image.value != null);
+    expect(view.texture!.value?.id, isNull);
+    expect(backend.camera.detachCount, 1);
+  });
+
+  testWidgets('a 4:3 texture stays centred in a wide preview', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(800, 450));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      PicamPreview(
+        image: ValueNotifier<ui.Image?>(null),
+        texture: ValueNotifier((id: 17, width: 640, height: 480)),
+      ),
+    );
+    final widget = find.byType(Texture);
+    final box = tester.renderObject<RenderBox>(widget);
+    final origin = box.localToGlobal(Offset.zero);
+    final end = box.localToGlobal(box.size.bottomRight(Offset.zero));
+    expect((end.dx - origin.dx) / (end.dy - origin.dy), closeTo(4 / 3, .001));
+    expect(
+      Offset.lerp(origin, end, .5),
+      tester.getCenter(find.byType(PicamPreview)),
+    );
+  });
+
+  test(
+    'texture retries after a failure and still delivers analysis frames',
+    () async {
+      backend.textures = true;
+      final controller = await start();
+      final camera = backend.camera;
+      final view = controller.buildPreview() as PicamPreview;
+      camera.textureActive = false;
+      camera.emit();
+      await until(() => view.image.value != null);
+      camera.emit();
+      expect(view.texture!.value, isNull);
+      await controller.startImageStream((_) {});
+      await Future<void>.delayed(const Duration(milliseconds: 2050));
+      camera.emit();
+      await until(() => view.texture!.value != null);
+      expect(camera.deliverFrames, isTrue);
+      await controller.stopImageStream();
+    },
+  );
+
   group('camera list', () {
     test('names, positions and upright pictures', () async {
       final cameras = await availableCameras();

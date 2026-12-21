@@ -79,7 +79,31 @@ class PicamBackend implements Backend {
   }
 }
 
-class _PicamCamera implements BackendCamera {
+// dart_picam 0.4.0–0.4.2 have no texture API. Dart resolves real instance
+// members before extension methods, so these fallbacks cost nothing when
+// the application resolves a newer version.
+extension CpuPreviewCompatibility on PiCamera {
+  int? tryCreatePreviewTexture() => null;
+  int? get previewTextureId => null;
+  bool setTextureMode({required bool deliverFrames, required bool paused}) =>
+      false;
+  void detachPreviewTexture() {}
+}
+
+class _PicamCamera implements BackendCamera, TextureBackend {
+  @override
+  int? attachTexture() => _camera.tryCreatePreviewTexture();
+
+  @override
+  bool get textureActive => _camera.previewTextureId != null;
+
+  @override
+  bool updateTexture({required bool deliverFrames, required bool paused}) =>
+      _camera.setTextureMode(deliverFrames: deliverFrames, paused: paused);
+
+  @override
+  void detachTexture() => _camera.detachPreviewTexture();
+
   _PicamCamera(this._camera) : info = PicamBackend.infoOf(_camera.info);
 
   final PiCamera _camera;

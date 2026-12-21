@@ -144,3 +144,11 @@ abstract class BackendCamera {
 
   Future<void> dispose();
 }
+
+/// Optional flutter-pi preview. Other backends continue to use RGBA.
+abstract interface class TextureBackend {
+  int? attachTexture();
+  bool get textureActive;
+  bool updateTexture({required bool deliverFrames, required bool paused});
+  void detachTexture();
+}

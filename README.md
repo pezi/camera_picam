@@ -17,11 +17,22 @@ An app that uses `package:camera` keeps its code. `CameraController`,
 
 ![Flutter camera calls go through camera_picam on Linux to dart_picam and libcamera.](https://raw.githubusercontent.com/pezi/camera_picam/main/images/camera-stack.svg)
 
-> **Version 0.2.1** requires dart_picam 0.4.0. Rebuild `libpicam.so`
-> on the Pi (ABI 3) and copy it into the app bundle. Recording controls
-> and snapshots were tested on a Pi 4 with two USB webcams. A camera with
-> a motorised autofocus lens has yet to be tested.
-> See [What was tested](#what-was-tested).
+### GPU preview on flutter-pi
+
+With **camera_picam 0.3.0** and **dart_picam 0.5.0**, the plugin
+automatically tries a flutter-pi OpenGL texture after the first frame.
+Existing `CameraPreview` code stays the same. Apps using dart_picam 0.4.x
+continue to use CPU preview.
+
+Install `libegl-dev libgles-dev libdrm-dev` on the Pi before rebuilding
+`libpicam.so` from dart_picam 0.5.0. Copy the library into each app bundle.
+Image streams and video callbacks request CPU pixels only while needed.
+After a GPU failure the plugin displays RGBA frames and retries after
+2, 4 and 8 seconds. Starting or stopping a recording resets the retry limit.
+
+Set `PICAM_TEXTURE_LOG=1` for diagnostics or `PICAM_DISABLE_TEXTURE=1` to
+force CPU preview. The bridge depends on private flutter-pi symbols, so
+test when upgrading the embedder.
 
 ## Moving an app to the Raspberry Pi
 
@@ -30,7 +41,7 @@ An app that uses `package:camera` keeps its code. `CameraController`,
    ```yaml
    dependencies:
      camera: ^0.12.2
-     camera_picam: ^0.2.1
+     camera_picam: ^0.3.0
    ```
 
 2. Build `libpicam.so` on the Pi, as the
@@ -224,7 +235,7 @@ environment variables it is not needed.
   `libpicam.so` built on the Pi.
 * `camera_platform_interface` 2.14.0 or later, which needs Flutter 3.38.
   flutterpi_tool 0.14 needs Flutter 3.50.
-* dart_picam 0.4.0 with the matching native library.
+* dart_picam 0.4.x or 0.5.x with the matching native library (ABI 3).
 
 In a debug build the package calls `Picam.reset()` when it is used for the
 first time, so that a hot restart does not find the camera still in use. An

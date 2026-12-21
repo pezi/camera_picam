@@ -89,8 +89,54 @@ class CameraSession {
 
   final StreamController<CameraEvent> _events =
       StreamController<CameraEvent>.broadcast();
-  final StreamController<CameraImageData> _images =
-      StreamController<CameraImageData>.broadcast();
+  late final StreamController<CameraImageData> _images =
+      StreamController<CameraImageData>.broadcast(
+        onListen: _syncTexture,
+        onCancel: _syncTexture,
+      );
+
+  final texture = ValueNotifier<({int id, int width, int height})?>(null);
+  int _attempts = 0;
+  final _sinceAttempt = Stopwatch();
+
+  void _tryTexture(BackendFrame frame) {
+    final camera = _camera;
+    if (camera is! TextureBackend || _previewPaused || _attempts >= 4) return;
+    if (_attempts > 0 &&
+        _sinceAttempt.elapsed < Duration(seconds: 1 << _attempts)) {
+      return;
+    }
+    _attempts++;
+    _sinceAttempt
+      ..reset()
+      ..start();
+    final gpu = camera as TextureBackend;
+    final id = gpu.attachTexture();
+    if (id == null) return;
+    _texture = gpu;
+    texture.value = (id: id, width: frame.width, height: frame.height);
+    _syncTexture();
+  }
+
+  TextureBackend? _texture;
+
+  void _syncTexture() {
+    final gpu = _texture;
+    if (gpu != null &&
+        !gpu.updateTexture(
+          deliverFrames: _images.hasListener || _recordingCallback != null,
+          paused: _previewPaused,
+        )) {
+      _detachTexture();
+    }
+  }
+
+  void _detachTexture() {
+    _texture?.detachTexture();
+    _texture = null;
+    texture.value = null;
+    _sinceAttempt.reset();
+  }
 
   /// The newest picture, for the preview widget.
   final ValueNotifier<ui.Image?> image = ValueNotifier<ui.Image?>(null);
@@ -278,6 +324,7 @@ class CameraSession {
   /// Ends the frame stream and closes [camera]. A decode that is under way
   /// finishes first, because it still reads the memory of a frame.
   Future<void> _release(BackendCamera? camera) async {
+    _detachTexture();
     final frames = _frames;
     final errors = _errors;
     _frames = null;
@@ -332,6 +379,11 @@ class CameraSession {
       frame.release();
       return;
     }
+    if (_texture == null) {
+      _tryTexture(frame);
+    } else if (!_texture!.textureActive) {
+      _detachTexture();
+    }
     final callback = _recordingCallback;
     if (callback != null || _images.hasListener) {
       final data = imageDataOf(frame);
@@ -347,7 +399,7 @@ class CameraSession {
         _images.add(data);
       }
     }
-    if (_previewPaused || _decoding != null) {
+    if (_texture != null || _previewPaused || _decoding != null) {
       // paused, or still busy with the previous picture: leave this one out
       frame.release();
       return;
@@ -365,7 +417,7 @@ class CameraSession {
           frame.release();
           _decoding = null;
           decoding.complete();
-          if (_disposed || _previewPaused) {
+          if (_disposed || _previewPaused || _texture != null) {
             next.dispose();
             return;
           }
@@ -407,11 +459,13 @@ class CameraSession {
   void pausePreview() {
     _open;
     _previewPaused = true;
+    _syncTexture();
   }
 
   void resumePreview() {
     _open;
     _previewPaused = false;
+    _syncTexture();
   }
 
   // ---- photo -----------------------------------------------------------------
@@ -520,7 +574,10 @@ class CameraSession {
         _checkActive();
         _recordingPath = file;
         _recordingId++;
+        // A new configuration can change DMA-BUF availability.
+        _attempts = _texture == null ? 0 : 1;
         _recordingCallback = onFrame;
+        _syncTexture();
       });
     } finally {
       _startingVideo = false;
@@ -604,10 +661,12 @@ class CameraSession {
     }
     await _waitForPictures(camera, _recordingId);
     _recordingCallback = null;
+    _syncTexture();
     try {
       await _guard(camera.stopRecording);
     } finally {
       _recordingPath = null;
+      _attempts = _texture == null ? 0 : 1;
     }
     final file = XFile(path, mimeType: 'video/mp4');
     _addEvent(VideoRecordedEvent(cameraId, file, null));

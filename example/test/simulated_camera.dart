@@ -181,6 +181,9 @@ class SimulatedCamera implements BackendCamera {
     int audioBitrate = 0,
   }) async {
     _recording = path;
+    _active
+      ..reset()
+      ..start();
     _videoWidth = width;
     _videoHeight = height;
   }
@@ -189,10 +192,16 @@ class SimulatedCamera implements BackendCamera {
   bool get recordingHasPictures => true;
 
   @override
-  Future<void> pauseRecording() async {}
+  Future<void> pauseRecording() async {
+    _active.stop();
+  }
 
   @override
-  Future<void> resumeRecording() async {}
+  Future<void> resumeRecording() async {
+    _active.start();
+  }
+
+  final _active = Stopwatch();
 
   (double, double)? focusPoint;
 
@@ -201,7 +210,21 @@ class SimulatedCamera implements BackendCamera {
 
   @override
   Future<void> stopRecording() async {
-    File(_recording!).writeAsBytesSync(Uint8List(200 * 1024));
+    _active.stop();
+    // Minimal movie header and extended-size media box for the duration test.
+    final data = ByteData(200 * 1024);
+    final offset = data.lengthInBytes - 36;
+    data
+      ..setUint32(0, 1)
+      ..setUint32(4, 0x6d646174)
+      ..setUint64(8, offset)
+      ..setUint32(offset, 36)
+      ..setUint32(offset + 4, 0x6d6f6f76)
+      ..setUint32(offset + 8, 28)
+      ..setUint32(offset + 12, 0x6d766864)
+      ..setUint32(offset + 28, 1000)
+      ..setUint32(offset + 32, _active.elapsedMilliseconds);
+    File(_recording!).writeAsBytesSync(data.buffer.asUint8List());
     _recording = null;
   }
 

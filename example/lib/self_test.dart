@@ -121,6 +121,43 @@ double contrastOf(List<double> grid) {
   return math.sqrt(sum / grid.length);
 }
 
+/// Read the version 0 movie header written by libpicam. Seek past the
+/// extended-size mdat box so even a runaway recording uses constant memory.
+double movieSeconds(File file) {
+  final input = file.openSync();
+  try {
+    var end = input.lengthSync();
+    var inMovie = false;
+    while (input.positionSync() + 8 <= end) {
+      final start = input.positionSync();
+      final header = ByteData.sublistView(input.readSync(8));
+      final type = String.fromCharCodes(header.buffer.asUint8List(4, 4));
+      var size = header.getUint32(0);
+      if (size == 1 && end - start >= 16) {
+        size = ByteData.sublistView(input.readSync(8)).getUint64(0);
+      }
+      if (size < input.positionSync() - start || size > end - start) break;
+      if (!inMovie && type == 'moov') {
+        end = start + size;
+        inMovie = true;
+        continue;
+      }
+      if (inMovie &&
+          type == 'mvhd' &&
+          start + size - input.positionSync() >= 20) {
+        final data = ByteData.sublistView(input.readSync(20));
+        final scale = data.getUint32(12);
+        if (data.getUint8(0) != 0 || scale == 0) break;
+        return data.getUint32(16) / scale;
+      }
+      input.setPositionSync(start + size);
+    }
+    throw const FormatException('Missing or invalid MP4 movie header');
+  } finally {
+    input.closeSync();
+  }
+}
+
 class SelfTest {
   SelfTest(this.page, this.directory);
 
@@ -225,21 +262,29 @@ class SelfTest {
     }
   }
 
-  /// The whole screen as RGBA; also written as PNG when [name] is given.
-  Future<(Uint8List, int, int)> screen([String? name]) async {
+  Future<ui.Image> _screenImage() async {
     await WidgetsBinding.instance.endOfFrame;
     final boundary =
         page.screenKey.currentContext!.findRenderObject()!
             as RenderRepaintBoundary;
-    final image = await boundary.toImage();
+    return boundary.toImage();
+  }
+
+  Future<void> screen(String name) async {
+    final image = await _screenImage();
     try {
-      if (name != null) {
-        final png = await image.toByteData(format: ui.ImageByteFormat.png);
-        _screenshots++;
-        final path = '$directory/screen-$_screenshots-$name.png';
-        File(path).writeAsBytesSync(png!.buffer.asUint8List());
-        log('screenshot $path');
-      }
+      final png = await image.toByteData(format: ui.ImageByteFormat.png);
+      final path = '$directory/screen-${++_screenshots}-$name.png';
+      await File(path).writeAsBytes(png!.buffer.asUint8List());
+      log('screenshot $path');
+    } finally {
+      image.dispose();
+    }
+  }
+
+  Future<(Uint8List, int, int)> _screenPixels() async {
+    final image = await _screenImage();
+    try {
       final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
       return (data!.buffer.asUint8List(), image.width, image.height);
     } finally {
@@ -256,7 +301,7 @@ class SelfTest {
 
   /// The part of the screen that shows the live picture, as RGBA.
   Future<Uint8List> shownPicture() async {
-    final (pixels, width, _) = await screen();
+    final (pixels, width, _) = await _screenPixels();
     final rect = previewRect().deflate(2);
     final left = rect.left.round(), top = rect.top.round();
     final w = rect.width.round(), h = rect.height.round();
@@ -630,8 +675,17 @@ class SelfTest {
     );
     final started = watch.elapsedMilliseconds;
     check(camera.value.isRecordingVideo, 'a recording starts ($started ms)');
+    final active = Stopwatch()..start();
+    void timing(String step) {
+      log(
+        'video $step at ${watch.elapsedMilliseconds} ms, $pictures callbacks',
+      );
+    }
+
     await pause(2500);
+    timing('first interval');
     final photo = await _capture(camera.takePicture);
+    timing('snapshot');
     final size = camera.value.previewSize!;
     final dimensions = (size.width.round(), size.height.round());
     check(
@@ -639,6 +693,8 @@ class SelfTest {
       'snapshot at video resolution $dimensions while recording',
     );
     await camera.pauseVideoRecording();
+    active.stop();
+    timing('paused');
     final before = pictures;
     await pause(1000);
     final pausedPhoto = await _capture(camera.takePicture);
@@ -648,13 +704,17 @@ class SelfTest {
           await sizeOf(pausedPhoto.path) == dimensions,
       'preview, image callback and snapshot while paused',
     );
+    timing('paused snapshot');
     await camera.resumeVideoRecording();
+    active.start();
+    timing('resumed');
     check(
       !camera.value.isRecordingPaused && camera.value.isRecordingVideo,
       'recording resumes',
     );
     await pause(2500);
-    await screen('recording');
+    timing('second interval');
+    active.stop();
     watch.reset();
     final video = await _capture(camera.stopVideoRecording);
     final bytes = File(video.path).existsSync()
@@ -669,6 +729,19 @@ class SelfTest {
       pictures >= 25,
       '$pictures pictures went to the callback during the recording',
     );
+    final seconds = movieSeconds(File(video.path));
+    final elapsed = active.elapsedMilliseconds / 1000;
+    // Allow webcam warmup and the in-recording snapshot, but catch stalls
+    // even if the file duration agrees with an excessively long wall time.
+    check(
+      seconds >= 2 &&
+          seconds <= 10 &&
+          elapsed <= 10 &&
+          (seconds - elapsed).abs() <= 3,
+      'MP4 ${seconds.toStringAsFixed(2)} s, active ${elapsed.toStringAsFixed(2)} s',
+    );
+    // Keep GPU readback and PNG encoding outside the timed recording.
+    await screen('after-recording');
     final after = await streamRate(seconds: 1);
     check(after >= 5, 'the live picture goes on after the recording');
     final next = await failureOf(() async => _capture(camera.takePicture));
