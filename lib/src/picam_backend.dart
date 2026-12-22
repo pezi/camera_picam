@@ -90,6 +90,49 @@ extension CpuPreviewCompatibility on PiCamera {
   void detachPreviewTexture() {}
 }
 
+/// Locks the exposure time and the gain of a camera, two separate controls.
+@visibleForTesting
+class ExposureLock {
+  ExposureLock({required this.setTime, required this.setGain});
+
+  /// Set a control to a fixed value, or with `null` to automatic.
+  final void Function(Duration? time) setTime;
+  final void Function(double? gain) setGain;
+
+  /// Locks both or, if the camera refuses one of them, none.
+  void lock(Duration time, double gain) {
+    try {
+      setTime(time);
+      setGain(gain);
+    } on PicamException {
+      try {
+        unlock();
+      } on PicamException {
+        // the first failure tells what the camera refused
+      }
+      rethrow;
+    }
+  }
+
+  /// Hands both back to the auto exposure. A control the camera does not
+  /// have cannot be locked, so there is nothing to hand back.
+  void unlock() {
+    PicamException? failure;
+    for (final reset in [() => setTime(null), () => setGain(null)]) {
+      try {
+        reset();
+      } on PicamException catch (error) {
+        if (error.errorCode != PicamErrorCode.unsupported) {
+          failure ??= error;
+        }
+      }
+    }
+    if (failure != null) {
+      throw failure;
+    }
+  }
+}
+
 class _PicamCamera implements BackendCamera, TextureBackend {
   @override
   int? attachTexture() => _camera.tryCreatePreviewTexture();
@@ -107,6 +150,11 @@ class _PicamCamera implements BackendCamera, TextureBackend {
   _PicamCamera(this._camera) : info = PicamBackend.infoOf(_camera.info);
 
   final PiCamera _camera;
+
+  late final ExposureLock _exposure = ExposureLock(
+    setTime: (time) => _camera.exposureTime = time,
+    setGain: (gain) => _camera.analogueGain = gain,
+  );
 
   @override
   final BackendCameraInfo info;
@@ -191,8 +239,7 @@ class _PicamCamera implements BackendCamera, TextureBackend {
   @override
   void lockExposure(bool locked) {
     if (!locked) {
-      _camera.exposureTime = null;
-      _camera.analogueGain = null;
+      _exposure.unlock();
       return;
     }
     final now = _camera.metadata;
@@ -202,8 +249,7 @@ class _PicamCamera implements BackendCamera, TextureBackend {
         'this camera does not report its exposure, so it cannot be locked',
       );
     }
-    _camera.exposureTime = now.exposureTime;
-    _camera.analogueGain = now.analogueGain;
+    _exposure.lock(now.exposureTime, now.analogueGain);
   }
 
   @override

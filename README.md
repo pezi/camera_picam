@@ -41,7 +41,7 @@ test when upgrading the embedder.
    ```yaml
    dependencies:
      camera: ^0.12.2
-     camera_picam: ^0.3.0
+     camera_picam: ^0.3.1
    ```
 
 2. Build `libpicam.so` on the Pi, as the
@@ -85,7 +85,7 @@ package is Dart code on top of dart_picam.
 | `ResolutionPreset` | `low` 320x240, `medium` 640x480, `high` 1280x720, `veryHigh` 1920x1080 for live picture, photo and video. `ultraHigh` and `max`: the photo is 3840x2160 or the full size of the sensor; live picture and video stay at 1920x1080. A webcam delivers the nearest size it has |
 | `initialize()` | Waits for the first picture, so `value.previewSize` is the size the camera really delivers |
 | `CameraPreview`, `buildPreview()` | A widget that draws the pictures |
-| `takePicture()` | A JPEG file. During recording, even while paused, this captures a live frame at video resolution. Outside recording, the preview pauses for [about 0.5 s with a Pi camera and 1.5 to 4 s with a webcam](#on-a-raspberry-pi-4). |
+| `takePicture()` | A JPEG file. During recording, even while paused, this captures a live frame at video resolution. A photo requested while a recording starts or stops waits for that to finish. Outside recording, the preview pauses for [about 0.5 s with a Pi camera and 1.5 to 4 s with a webcam](#on-a-raspberry-pi-4). |
 | `setJpegImageQuality()` | JPEG quality of the photos, 93 by default |
 | `startVideoRecording()`, `stopVideoRecording()` | H.264 in an MP4 file. `fps`, `videoBitrate` and `audioBitrate` of the controller are used. The callback `onAvailable` gets the pictures during the recording. A stop that follows the start at once waits until the video has its first picture |
 | `pauseVideoRecording()`, `resumeVideoRecording()` | Paused time is omitted from both tracks of the MP4. The preview and `onAvailable` continue. You can stop while paused. An immediate pause waits for the first encoded picture. |
@@ -94,10 +94,11 @@ package is Dart code on top of dart_picam.
 | `startImageStream()` | Every picture as `ImageFormatGroup.bgra8888` in one plane, the format an iPhone delivers |
 | `setZoomLevel()` | Digital zoom from 1 to 4 for Pi cameras; a webcam has 1 only |
 | `setExposureOffset()` | The range of the camera, e.g. -8 to 8 for a Pi camera; any value in between. A webcam has none: minimum and maximum are 0 |
-| `setExposureMode()` | `locked` keeps exposure time and gain as they are. Pi cameras only |
+| `setExposureMode()` | `locked` keeps exposure time and gain as they are. Pi cameras only; `auto` is accepted by every camera |
 | `setFocusMode()` | Continuous autofocus or a lens that stays, for cameras with a lens motor (Camera Module 3). Ignored for the others |
 | `pausePreview()`, `resumePreview()` | The picture on the screen stays; the image stream goes on |
 | `setDescription()` | Changes to another camera |
+| `dispose()` | A camera can be opened again at once; `initialize()` waits until the previous controller has released it |
 
 ## What does not work
 
@@ -282,7 +283,8 @@ list, every resolution with its rate and a photo, that the picture on the
 screen moves, the colours of the image stream against the screen and a
 photo, zoom, exposure offset and lock, the paused preview, a recording with
 its callback, snapshots during recording and while paused, resume, stop
-while paused, focus capability, unsupported controls, closing and opening,
+while paused, focus capability, unsupported controls, photos while a
+recording starts and stops, closing and opening, also without waiting,
 and restarting the image stream on a second camera if there is one.
 `CAMERA_EXAMPLE_CAMERA=1` starts with the second camera.
 
@@ -293,7 +295,7 @@ and restarting the image stream on a second camera if there is one.
 With Flutter 3.50.3, camera 0.12.2 and camera_platform_interface 2.15.1
 (the library also compiles against 2.14.0):
 
-* `flutter test`: 104 tests. They use the `CameraController` and
+* `flutter test`: 119 tests. They use the `CameraController` and
   `CameraPreview` of the camera package with a fake camera that records what
   was asked of it.
 * `flutter test` in `example`: the app and its self test with a simulated

@@ -69,6 +69,7 @@ class CameraSession {
     required this.options,
     this.firstFrameTimeout = const Duration(seconds: 10),
     this.firstVideoFrameTimeout = const Duration(seconds: 5),
+    this.deviceClosed,
   }) : _backend = backend;
 
   /// The id the `camera` package knows this camera by.
@@ -86,6 +87,9 @@ class CameraSession {
 
   /// How long [stopVideo] waits for a recording to get its first pictures.
   final Duration firstVideoFrameTimeout;
+
+  /// Waits until earlier sessions have let go of the same camera.
+  final Future<void> Function()? deviceClosed;
 
   final StreamController<CameraEvent> _events =
       StreamController<CameraEvent>.broadcast();
@@ -151,7 +155,7 @@ class CameraSession {
   bool _disposed = false;
   Future<void>? _initialization;
   Completer<(int, int)>? _waitingForFrame;
-  bool _startingVideo = false;
+  Completer<void>? _startingVideo;
   bool _previewPaused = false;
   String? _recordingPath;
   int _recordingId = 0;
@@ -170,7 +174,7 @@ class CameraSession {
   /// The image stream: every picture of the camera as BGRA.
   Stream<CameraImageData> get images => _ImageStream(_images.stream, () {
     _open;
-    if (_startingVideo || isRecording) {
+    if (_startingVideo != null || isRecording) {
       throw CameraException('busy', 'a video recording is in progress');
     }
   });
@@ -234,6 +238,8 @@ class CameraSession {
         'camera "$deviceId" is no longer available',
       );
     }
+    await deviceClosed?.call();
+    _checkActive();
     final camera = await _backend.open(device.index);
     _camera = camera;
     _checkActive();
@@ -482,7 +488,12 @@ class CameraSession {
 
   /// During a recording, capture the actual video frame (including webcam
   /// size adjustments) without switching to the still configuration.
+  ///
+  /// While a recording starts or stops, it is not known yet which of the two
+  /// sizes the camera will accept, so the photo waits for that to finish.
   Future<XFile> takePicture() async {
+    _open;
+    await _videoSettled();
     final camera = _open;
     return _guard(() async {
       final path = _newPath('CAP', 'jpg');
@@ -494,6 +505,20 @@ class CameraSession {
       );
       return XFile(path, mimeType: 'image/jpeg');
     });
+  }
+
+  Future<void> _videoSettled() async {
+    while (true) {
+      final change = _startingVideo?.future ?? _stopping;
+      if (change == null) {
+        return;
+      }
+      try {
+        await change;
+      } catch (_) {
+        // reported to whoever stopped the recording
+      }
+    }
   }
 
   /// `<output directory>/CAP_20261215_101112_001.jpg`
@@ -534,13 +559,13 @@ class CameraSession {
     void Function(CameraImageData image)? onFrame,
   }) async {
     final camera = _open;
-    if (_startingVideo || isRecording) {
+    if (_startingVideo != null || isRecording) {
       throw CameraException('busy', 'a recording is already in progress');
     }
     if (_images.hasListener) {
       throw CameraException('busy', 'stop the image stream before recording');
     }
-    _startingVideo = true;
+    final starting = _startingVideo = Completer<void>();
     try {
       await _guard(() async {
         final file = path ?? _newPath('REC', 'mp4');
@@ -580,7 +605,8 @@ class CameraSession {
         _syncTexture();
       });
     } finally {
-      _startingVideo = false;
+      _startingVideo = null;
+      starting.complete();
     }
   }
 

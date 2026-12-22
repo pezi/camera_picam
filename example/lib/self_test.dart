@@ -390,6 +390,7 @@ class SelfTest {
     await _pausedPreview();
     await _video();
     await _unsupported();
+    await _photoWhileRecordingChanges(index);
     await _reopen(index);
     if (cameras.length > 1) {
       await _otherCamera(index);
@@ -572,6 +573,14 @@ class SelfTest {
     final min = await camera.getMinExposureOffset();
     final max = await camera.getMaxExposureOffset();
     final step = await camera.getExposureOffsetStepSize();
+    final auto = await failureOf(
+      () => camera.setExposureMode(ExposureMode.auto),
+    );
+    check(
+      auto == null,
+      'automatic exposure is accepted'
+      '${auto == null ? '' : ': ${auto.code}: ${auto.description}'}',
+    );
     log('exposure offset from $min to $max, step $step');
     if (max <= min) {
       check(step < 0, 'no exposure offset: the step size says so');
@@ -789,6 +798,46 @@ class SelfTest {
     );
   }
 
+  /// Photos asked for while a recording is about to start or to stop.
+  Future<void> _photoWhileRecordingChanges(int index) async {
+    // A webcam makes the video smaller than the photo this preset asks for.
+    for (final preset in [ResolutionPreset.low, ResolutionPreset.veryHigh]) {
+      await page.open(index, preset: preset);
+      final name = preset.name;
+      if (page.controller == null) {
+        check(false, '$name: opens (${page.message})');
+        continue;
+      }
+      final usual = await sizeOf((await _capture(camera.takePicture)).path);
+      XFile? photo;
+      final starting = camera.startVideoRecording();
+      await pause(1);
+      final atStart = await failureOf(
+        () async => photo = await _capture(camera.takePicture),
+      );
+      await starting;
+      check(
+        atStart == null,
+        '$name: a photo while a recording starts'
+        '${atStart == null ? ' ${await sizeOf(photo!.path)}' : ': ${atStart.code}: ${atStart.description}'}',
+      );
+      await pause(2500);
+      final stopping = camera.stopVideoRecording();
+      await pause(1);
+      final atStop = await failureOf(
+        () async => photo = await _capture(camera.takePicture),
+      );
+      await _capture(() => stopping);
+      final size = atStop == null ? await sizeOf(photo!.path) : null;
+      check(
+        size == usual,
+        '$name: a photo while a recording stops has the usual size $usual: '
+        '${size ?? '${atStop!.code}: ${atStop.description}'}',
+      );
+    }
+    await page.open(index, preset: ResolutionPreset.high);
+  }
+
   Future<void> _reopen(int index) async {
     final watch = Stopwatch()..start();
     for (var i = 0; i < 3; i++) {
@@ -804,6 +853,18 @@ class SelfTest {
     if (page.controller != null) {
       final rate = await streamRate(seconds: 1);
       check(rate >= 5, 'and delivers pictures: ${rate.toStringAsFixed(1)}/s');
+    }
+    // An app that leaves a page cannot wait for the camera to close.
+    final closing = page.close();
+    await page.open(index);
+    await closing;
+    check(
+      page.controller != null,
+      'opened again while it was still closing'
+      '${page.controller == null ? ': ${page.message}' : ''}',
+    );
+    if (page.controller == null) {
+      await page.open(index);
     }
   }
 

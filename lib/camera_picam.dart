@@ -77,6 +77,21 @@ class CameraPicam extends CameraPlatform {
   final Backend _backend;
   final Map<int, CameraSession> _sessions = <int, CameraSession>{};
 
+  /// Sessions that were disposed but still hold their camera, by device.
+  final Map<String, Set<Future<void>>> _closing = <String, Set<Future<void>>>{};
+
+  /// Completes when every session that was closing the device is done with
+  /// it. How that ended is reported to whoever disposed the session.
+  Future<void> _closed(String deviceId) async {
+    for (final closing in <Future<void>>[...?_closing[deviceId]]) {
+      try {
+        await closing;
+      } catch (_) {
+        // the camera is released all the same
+      }
+    }
+  }
+
   /// How long `initialize()` waits for the first picture of a camera.
   @visibleForTesting
   Duration firstFrameTimeout = const Duration(seconds: 10);
@@ -169,6 +184,7 @@ class CameraPicam extends CameraPlatform {
       options: optionsFrom(Platform.environment),
       firstFrameTimeout: firstFrameTimeout,
       firstVideoFrameTimeout: firstVideoFrameTimeout,
+      deviceClosed: () => _closed(camera.id),
     );
     return cameraId;
   }
@@ -233,7 +249,23 @@ class CameraPicam extends CameraPlatform {
 
   @override
   Future<void> dispose(int cameraId) async {
-    await _sessions.remove(cameraId)?.dispose();
+    final session = _sessions.remove(cameraId);
+    if (session == null) {
+      return;
+    }
+    // An app often opens the camera again without waiting for this, for
+    // example because State.dispose() cannot wait.
+    final closing = session.dispose();
+    final sameDevice = _closing.putIfAbsent(session.deviceId, () => {});
+    sameDevice.add(closing);
+    try {
+      await closing;
+    } finally {
+      sameDevice.remove(closing);
+      if (sameDevice.isEmpty) {
+        _closing.remove(session.deviceId);
+      }
+    }
   }
 
   // ---- events ----------------------------------------------------------------

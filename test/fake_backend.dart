@@ -168,6 +168,11 @@ class FakeCamera implements BackendCamera, TextureBackend {
   /// camera takes a moment.
   Completer<void>? closing;
 
+  /// When set, startRecording() and stopRecording() take until these
+  /// complete.
+  Completer<void>? starting;
+  Completer<void>? stopping;
+
   /// How often stopRecording() was called.
   int stops = 0;
 
@@ -284,6 +289,7 @@ class FakeCamera implements BackendCamera, TextureBackend {
     if (recordingErrors.isNotEmpty) {
       throw recordingErrors.removeAt(0);
     }
+    await starting?.future;
     recording = true;
     _emittedAtStart = emitted.length;
   }
@@ -301,6 +307,7 @@ class FakeCamera implements BackendCamera, TextureBackend {
   Future<void> stopRecording() async {
     paused = false;
     stops++;
+    await stopping?.future;
     if (!recording) {
       throw PicamException(PicamErrorCode.state, 'no recording is in progress');
     }

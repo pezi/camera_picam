@@ -1264,6 +1264,67 @@ void main() {
       );
     });
 
+    test(
+      'a photo asked for while a recording stops has the size of a photo',
+      () async {
+        final controller = await start(preset: ResolutionPreset.low);
+        await controller.startVideoRecording();
+        final stopping = backend.camera.stopping = Completer<void>();
+        final video = controller.stopVideoRecording();
+        await pumpEventQueue();
+        expect(backend.camera.stops, 1);
+        final photo = controller.takePicture();
+        await pumpEventQueue();
+        expect(backend.camera.photos, isEmpty, reason: 'waits for the stop');
+        stopping.complete();
+        await video;
+        await photo;
+        expect(backend.camera.photos.single['width'], 320);
+        expect(backend.camera.photos.single['height'], 240);
+      },
+    );
+
+    test(
+      'a photo asked for while a recording starts has the size of the video',
+      () async {
+        final controller = await start(preset: ResolutionPreset.low);
+        final starting = backend.camera.starting = Completer<void>();
+        final recording = controller.startVideoRecording();
+        final photo = controller.takePicture();
+        await pumpEventQueue();
+        expect(backend.camera.photos, isEmpty, reason: 'waits for the start');
+        starting.complete();
+        await recording;
+        await photo;
+        expect(backend.camera.photos.single['width'], isNull);
+        expect(backend.camera.photos.single['height'], isNull);
+      },
+    );
+
+    test('a recording that does not start or stop holds up no photo', () async {
+      final controller = await start(preset: ResolutionPreset.low);
+      backend.camera.recordingErrors.add(
+        PicamException(PicamErrorCode.encoder, 'no encoder'),
+      );
+      final failedStart = expectLater(
+        controller.startVideoRecording(),
+        throwsCamera('encoder'),
+      );
+      await controller.takePicture();
+      await failedStart;
+      expect(backend.camera.photos.last['width'], 320);
+
+      await controller.startVideoRecording();
+      backend.camera.stopError = PicamException(PicamErrorCode.io, 'disk full');
+      final failedStop = expectLater(
+        controller.stopVideoRecording(),
+        throwsCamera('io'),
+      );
+      await controller.takePicture();
+      await failedStop;
+      expect(backend.camera.photos.last['width'], 320);
+    });
+
     test('locks the exposure and hands it back', () async {
       final controller = await start();
       await controller.setExposureMode(ExposureMode.locked);
@@ -1393,6 +1454,64 @@ void main() {
       expect(backend.camera.listening, isTrue);
       expect(controller.value.isInitialized, isTrue);
       expect(controller.description, cameras[1]);
+    });
+
+    test('the camera can be opened while it is still closing', () async {
+      final first = await start();
+      final old = backend.camera;
+      final closing = old.closing = Completer<void>();
+      final closed = first.dispose();
+      final next = start();
+      await pumpEventQueue();
+      expect(backend.opened, hasLength(1), reason: 'waits for the first');
+      closing.complete();
+      final second = await next;
+      expect(old.disposed, isTrue);
+      expect(second.value.isInitialized, isTrue);
+      expect(backend.opened, hasLength(2));
+      await closed;
+    });
+
+    test('also when closing the camera before failed', () async {
+      final first = await start();
+      final closing = backend.camera.closing = Completer<void>();
+      final closed = expectLater(first.dispose(), throwsCamera('io'));
+      final next = start();
+      await pumpEventQueue();
+      backend.camera.disposed = true;
+      closing.completeError(PicamException(PicamErrorCode.io, 'disk full'));
+      expect((await next).value.isInitialized, isTrue);
+      await closed;
+    });
+
+    test('a camera that is closing does not hold up another one', () async {
+      final first = await start();
+      final closing = backend.camera.closing = Completer<void>();
+      final closed = first.dispose();
+      expect((await start(index: 1)).value.isInitialized, isTrue);
+      closing.complete();
+      await closed;
+    });
+
+    test('disposed while it waits for the camera to close', () async {
+      final first = await start();
+      final closing = backend.camera.closing = Completer<void>();
+      final closed = first.dispose();
+      final cameras = await availableCameras();
+      final id = await platform.createCamera(
+        cameras[0],
+        ResolutionPreset.medium,
+      );
+      final waiting = expectLater(
+        platform.initializeCamera(id),
+        throwsCamera('state'),
+      );
+      await pumpEventQueue();
+      final gone = platform.dispose(id);
+      closing.complete();
+      await Future.wait([closed, waiting, gone]);
+      expect(backend.opened, hasLength(1), reason: 'never opened');
+      expect((await start()).value.isInitialized, isTrue);
     });
 
     test('two cameras at the same time', () async {

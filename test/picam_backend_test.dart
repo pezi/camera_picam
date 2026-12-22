@@ -99,4 +99,53 @@ void main() {
     );
     expect(info.hasAutofocus, isTrue);
   });
+
+  group('exposure lock', () {
+    Duration? time;
+    double? gain;
+    PicamException? timeError;
+    PicamException? gainError;
+    final unsupported = PicamException(PicamErrorCode.unsupported, 'no');
+
+    setUp(() {
+      time = null;
+      gain = null;
+      timeError = null;
+      gainError = null;
+    });
+
+    final exposure = ExposureLock(
+      setTime: (value) => timeError != null ? throw timeError! : time = value,
+      setGain: (value) => gainError != null ? throw gainError! : gain = value,
+    );
+
+    test('sets both and hands both back', () {
+      exposure.lock(const Duration(milliseconds: 10), 2);
+      expect((time, gain), (const Duration(milliseconds: 10), 2));
+      exposure.unlock();
+      expect((time, gain), (null, null));
+    });
+
+    test('automatic is accepted by a camera without the controls', () {
+      timeError = unsupported;
+      gainError = unsupported;
+      expect(exposure.unlock, returnsNormally);
+    });
+
+    test('a camera that refuses the gain keeps its automatic time', () {
+      gainError = unsupported;
+      expect(
+        () => exposure.lock(const Duration(milliseconds: 10), 2),
+        throwsA(same(unsupported)),
+      );
+      expect(time, isNull);
+    });
+
+    test('another failure is reported, and the gain is reset all the same', () {
+      exposure.lock(const Duration(milliseconds: 10), 2);
+      timeError = PicamException(PicamErrorCode.state, 'closed');
+      expect(exposure.unlock, throwsA(same(timeError)));
+      expect(gain, isNull);
+    });
+  });
 }

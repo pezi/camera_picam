@@ -1,3 +1,23 @@
+## 0.3.1
+
+* Fixed `busy` when a camera is opened again while the previous controller is
+  still closing, e.g. after leaving a page whose `State.dispose()` cannot wait.
+* Fixed the size of a photo taken while a recording stops, which had the full
+  size of the sensor, and `busy` for one taken while a recording starts. Such
+  a photo now waits until the recording has started or stopped.
+* `setExposureMode(ExposureMode.auto)` no longer fails with `unsupported` on
+  webcams without exposure controls.
+* When a camera refuses to lock its gain, the exposure time goes back to
+  automatic instead of staying locked.
+* The self-test of the example checks these cases on the device, except for
+  the refused gain.
+
+Tested with dart_picam 0.5.1 on a Pi 4 with an IMX219 and three USB webcams,
+a Pi 3 B+ with an IMX219 and a Zero 2 W with an OV5647, using a virtual
+display. The checks for these fixes passed with all six cameras. One webcam
+stayed at 4 to 5 pictures per second at 1280x720, before and after the
+change, which is at the limit of 5 that the self-test asks for.
+
 ## 0.3.0
 
 * Use a GPU texture automatically for `CameraPreview` on compatible
