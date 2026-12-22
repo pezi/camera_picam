@@ -393,9 +393,28 @@ and a Pi camera was reported as external.
 
 ### On a Raspberry Pi 3 Model B+
 
-With a Camera Module 2 (IMX219) and a 1280x720 dummy display, the example
-passed all 50 self-test checks. The preview ran at 27.5 frames per second
-at 1280x720 (`high`) and 12 frames per second at 1920x1080 (`veryHigh`).
+With version 0.3.1, dart_picam 0.5.1, a Camera Module 2 (IMX219) and a
+1280x720 dummy display, the example passed all 61 self-test checks in three
+runs in a row. The image stream, which converts every picture on the CPU,
+delivered:
+
+| Preset | Size | Pictures per second |
+|---|---|---:|
+| `low` | 320x240 | 30 |
+| `medium` | 640x480 | 30 |
+| `high` | 1280x720 | 27 to 28 |
+| `veryHigh` | 1920x1080 | 14.5 |
+
+A preview without an image stream uses the GPU. At 1280x720 it took 23 to
+25 % of one processor core, and 174 to 179 % with `PICAM_DISABLE_TEXTURE=1`.
+
+**Use a good power supply and cable.** With a poor cable the same board
+reported undervoltage and ran at 600 MHz instead of 1400 MHz. A self-test
+with that cable delivered only 15 pictures per second at 1280x720 and 7 at
+1920x1080. `vcgencmd get_throttled` shows undervoltage: the last digit is 1
+or 5 while it lasts, and the value contains `0x50000` or `0x10000` if it
+happened since the start.
+
 The official `camera` example also ran with its Dart code unchanged.
 
 In a separate run, the example showed the 1280x720 live preview on a
@@ -405,7 +424,7 @@ physical HDMI monitor. The Pi drove the monitor at 1920x1080 and 60 Hz.
 
 * Touch input on a touchscreen.
 * A Raspberry Pi 5, where videos use the software encoder, a Pi Zero
-  and other versions of Raspberry Pi OS.
+  other than the Zero 2 W and other versions of Raspberry Pi OS.
 * A camera with autofocus (Camera Module 3). Focus mode and point selection
   were tested with a fake camera.
 * A debug build with hot restart.
