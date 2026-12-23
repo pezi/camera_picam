@@ -5,10 +5,16 @@
 [![BSD License](https://img.shields.io/github/license/pezi/camera_picam)](https://opensource.org/license/bsd-3-clause)
 
 
-The official Flutter [camera](https://pub.dev/packages/camera) plugin on a
-Raspberry Pi with [flutter-pi](https://github.com/ardera/flutter-pi): Pi
-cameras and USB webcams, through libcamera and
+Use the official Flutter [camera](https://pub.dev/packages/camera) plugin on
+a Raspberry Pi with Pi cameras and USB webcams through libcamera and
 [dart_picam](https://pub.dev/packages/dart_picam).
+
+* **[Linux desktop with Flutter Snap](#linux-desktop-with-flutter-snap)** runs
+  the app in a regular desktop window. The Pi 4 passed all
+  [62 camera checks](#desktop-test-on-a-raspberry-pi-4) with a Camera Module 2.
+* **[flutter-pi](https://github.com/ardera/flutter-pi)** runs the app directly
+  on the display without a desktop and supports
+  [GPU camera preview](#gpu-preview-on-flutter-pi).
 
 An app that uses `package:camera` keeps its code. `CameraController`,
 `CameraPreview`, `takePicture()`, `startVideoRecording()` and
@@ -16,6 +22,79 @@ An app that uses `package:camera` keeps its code. `CameraController`,
 `pubspec.yaml`.
 
 ![Flutter camera calls go through camera_picam on Linux to dart_picam and libcamera.](https://raw.githubusercontent.com/pezi/camera_picam/main/images/camera-stack.svg)
+
+## Moving an app to the Raspberry Pi
+
+1. Add the package. The dependency on `camera` stays.
+
+   ```yaml
+   dependencies:
+     camera: ^0.12.2
+     camera_picam: ^0.3.2
+   ```
+
+2. Build `libpicam.so` on the Pi, as the
+   [README of dart_picam](https://pub.dev/packages/dart_picam) describes
+   (libcamera has no stable binary interface, so the library is built where
+   it runs).
+
+3. Follow the build instructions for [Linux desktop](#linux-desktop-with-flutter-snap)
+   or [flutter-pi](#building-for-flutter-pi).
+
+Nothing changes in the Dart code:
+
+```dart
+import 'package:camera/camera.dart';
+
+final cameras = await availableCameras();
+final controller = CameraController(cameras.first, ResolutionPreset.high);
+await controller.initialize();
+// CameraPreview(controller) shows the live picture
+final photo = await controller.takePicture();
+```
+
+Flutter registers `CameraPicam` automatically for both targets.
+
+### Linux desktop with Flutter Snap
+
+On the Pi, install the Flutter SDK from Snap and the Linux desktop build
+tools. Skip the Snap install if Flutter is already installed.
+
+```bash
+sudo snap install flutter --classic
+sudo apt install clang cmake ninja-build pkg-config libgtk-3-dev
+```
+
+Open a terminal in the Pi desktop session. From the Flutter app directory
+(or `example/` in this repository), add a Linux runner if the app has none,
+then build and run the release version. Adjust the library path to match
+the location of the build from step 2.
+
+```bash
+[ -d linux ] || flutter create --platforms=linux .
+flutter pub get
+export PICAM_LIBRARY="$HOME/dart_picam/native/build/libpicam.so"
+flutter run -d linux --release
+```
+
+The Snap supplies the Flutter SDK. The resulting app is a standard Linux
+executable. `CameraPreview` automatically uses CPU-converted RGBA frames on
+desktop because the flutter-pi texture bridge is unavailable. Flutter can
+still use the GPU to render the window.
+
+### Building for flutter-pi
+
+Build the app with
+[flutterpi_tool](https://pub.dev/packages/flutterpi_tool), copy it to
+the Pi and put `libpicam.so` into the directory of the app:
+
+```bash
+flutterpi_tool build --arch=arm64 --cpu=pi4 --release
+rsync -a build/flutter-pi/pi4-64/ pi@raspberrypi.local:my_app/
+ssh pi@raspberrypi.local 'cp dart_picam/native/build/libpicam.so my_app/'
+```
+
+[example/deploy.sh](https://github.com/pezi/camera_picam/blob/main/example/deploy.sh) does these steps.
 
 ### GPU preview on flutter-pi
 
@@ -33,49 +112,6 @@ After a GPU failure the plugin displays RGBA frames and retries after
 Set `PICAM_TEXTURE_LOG=1` for diagnostics or `PICAM_DISABLE_TEXTURE=1` to
 force CPU preview. The bridge depends on private flutter-pi symbols, so
 test when upgrading the embedder.
-
-## Moving an app to the Raspberry Pi
-
-1. Add the package. The dependency on `camera` stays.
-
-   ```yaml
-   dependencies:
-     camera: ^0.12.2
-     camera_picam: ^0.3.1
-   ```
-
-2. Build `libpicam.so` on the Pi, as the
-   [README of dart_picam](https://pub.dev/packages/dart_picam) describes
-   (libcamera has no stable binary interface, so the library is built where
-   it runs).
-
-3. Build the app with
-   [flutterpi_tool](https://pub.dev/packages/flutterpi_tool), copy it to
-   the Pi and put `libpicam.so` into the directory of the app:
-
-   ```bash
-   flutterpi_tool build --arch=arm64 --cpu=pi4 --release
-   rsync -a build/flutter-pi/pi4-64/ pi@raspberrypi.local:my_app/
-   ssh pi@raspberrypi.local 'cp dart_picam/native/build/libpicam.so my_app/'
-   ```
-
-   [example/deploy.sh](https://github.com/pezi/camera_picam/blob/main/example/deploy.sh) does these steps.
-
-Nothing changes in the Dart code:
-
-```dart
-import 'package:camera/camera.dart';
-
-final cameras = await availableCameras();
-final controller = CameraController(cameras.first, ResolutionPreset.high);
-await controller.initialize();
-// CameraPreview(controller) shows the live picture
-final photo = await controller.takePicture();
-```
-
-Flutter registers the package for Linux when the app is built; with
-flutterpi_tool that is the case, too. There is no native plug-in: the
-package is Dart code on top of dart_picam.
 
 ## What works
 
@@ -251,6 +287,17 @@ snapshot or Pause and Resume to omit part of the recording. On cameras
 with focus windows, tap the preview to focus and long press to reset.
 All camera operations use `package:camera`.
 
+For **Linux desktop**, follow the [Flutter Snap instructions](#linux-desktop-with-flutter-snap)
+from `example/`. To run the self-test in a desktop window, use the same
+terminal with `PICAM_LIBRARY` set and run
+
+```bash
+flutter build linux --release
+CAMERA_EXAMPLE_SELFTEST="$(mktemp -d)" build/linux/arm64/release/bundle/camera_picam_example
+```
+
+For **flutter-pi**, deploy from the repository root
+
 ```bash
 cd example
 ./deploy.sh pi@raspberrypi.local
@@ -305,7 +352,28 @@ With Flutter 3.50.3, camera 0.12.2 and camera_platform_interface 2.15.1
 * `flutterpi_tool build` of the example. The generated
   `dart_plugin_registrant.dart` registers `CameraPicam` for Linux.
 
+### Desktop test on a Raspberry Pi 4
+
+The release build passed **62 of 62 checks** in a Wayland desktop window
+on an HDMI monitor at 1920×1080, 60 Hz. The test used a Camera Module 2
+(IMX219), Flutter Snap 3.50.4, Dart 3.14.4, `camera` 0.12.2,
+`camera_picam` 0.3.1 and `dart_picam` 0.5.2. Only the Linux runner was
+generated. The example's Dart code was unchanged.
+
+| Measurement | Result |
+|---|---:|
+| 1280×720 image stream (`high`) | 29.5 fps |
+| 1920×1080 image stream (`max`) | 26.5 fps |
+| 3280×2464 JPEG (`max`) | 625 ms |
+| MP4 duration for 5.27 s of active recording | 5.23 s |
+
+The rates measure frames delivered to the image stream callback. The test
+also covered zoom, exposure, preview pause, recording pause and resume,
+snapshots while recording and paused, and reopening the camera.
+
 ### On a Raspberry Pi 4
+
+#### flutter-pi
 
 With version 0.2.0 and dart_picam 0.4.0, the example ran under flutter-pi
 with a 1280×720 dummy display. The Logitech C270 and Microsoft LifeCam
@@ -429,7 +497,7 @@ physical HDMI monitor. The Pi drove the monitor at 1920x1080 and 60 Hz.
   were tested with a fake camera.
 * A debug build with hot restart.
 * Long recordings, hours of running, two controllers at the same time.
-* The Flutter Linux desktop on a Raspberry Pi instead of flutter-pi.
+* USB webcams and video playback in the Linux desktop build.
 
 ## Licence
 

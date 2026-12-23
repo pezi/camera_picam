@@ -1,3 +1,13 @@
+## 0.3.2
+
+* Documented how to build and run a Linux desktop app on Raspberry Pi
+  with the Flutter Snap, alongside the existing flutter-pi instructions.
+* Added desktop self-test instructions and Pi 4 measurements. All 62 checks
+  passed with a Camera Module 2 (IMX219), Flutter Snap 3.50.4 and
+  dart_picam 0.5.2. The desktop preview uses CPU-converted RGBA frames.
+
+This release updates documentation and package metadata only.
+
 ## 0.3.1
 
 * Fixed `busy` when a camera is opened again while the previous controller is
